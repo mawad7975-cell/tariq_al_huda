@@ -31,3 +31,9 @@ flutter:
     - assets/content_packages.json
     - assets/brand/logo_3d.png
     - assets/audio/
+    - assets/quran.json
+    - assets/azkar.json
+  fonts:
+    - family: AmiriQuran
+      fonts:
+        - asset: assets/fonts/AmiriQuran-Regular.ttf

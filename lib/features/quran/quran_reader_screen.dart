@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'quran_audio_player_bar.dart';
 
@@ -74,18 +74,6 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
             tooltip: 'تصغير الخط',
             onPressed: () => setState(() => _fontSize = (_fontSize > 16) ? _fontSize - 2 : _fontSize),
           ),
-          if (widget.allSurahs.isNotEmpty) ...[
-            IconButton(
-              icon: const Icon(Icons.arrow_forward),
-              tooltip: 'السورة السابقة',
-              onPressed: () => _switchSurah(-1),
-            ),
-            IconButton(
-              icon: const Icon(Icons.arrow_back),
-              tooltip: 'السورة التالية',
-              onPressed: () => _switchSurah(1),
-            ),
-          ],
         ],
       ),
       body: Column(
@@ -114,7 +102,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                     child: Text(
                       'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontFamily: 'Amiri', fontSize: 24, fontWeight: FontWeight.bold),
+                      style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 24),
                     ),
                   ),
                 ...verses.map((v) {
@@ -129,14 +117,28 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                         '$vText ﴿$vNum﴾',
                         textAlign: TextAlign.center,
                         style: TextStyle(
+                          fontFamily: 'AmiriQuran',
                           fontSize: _fontSize,
                           height: 2.0,
-                          fontWeight: FontWeight.w500,
-                        ),
+                                                  ),
                       ),
                     ),
                   );
                 }),
+                if (widget.allSurahs.isNotEmpty)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton(
+                        onPressed: num > 1 ? () => _switchSurah(-1) : null,
+                        child: const Text('السورة السابقة'),
+                      ),
+                      TextButton(
+                        onPressed: num < 114 ? () => _switchSurah(1) : null,
+                        child: const Text('السورة التالية'),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),

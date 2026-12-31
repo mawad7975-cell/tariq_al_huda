@@ -1,29 +1,55 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import 'azkar_data.dart';
 
-class AzkarCategoriesScreen extends StatelessWidget {
+class AzkarCategoriesScreen extends StatefulWidget {
   const AzkarCategoriesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => ListView.builder(
-        padding: const EdgeInsets.all(8),
-        itemCount: azkarCategories.length,
-        itemBuilder: (context, index) {
-          final category = azkarCategories[index];
-          return Card(
-            child: ListTile(
-              leading: const Icon(Icons.auto_awesome),
-              title: Text(category.title),
-              subtitle: Text('${category.items.length} أذكار وأدعية'),
-              trailing: const Icon(Icons.arrow_forward_ios),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => AzkarDetailScreen(category: category)),
+  State<AzkarCategoriesScreen> createState() => _AzkarCategoriesScreenState();
+}
+
+class _AzkarCategoriesScreenState extends State<AzkarCategoriesScreen> {
+  late final Future<List<AzkarCategory>> _future = loadAzkar();
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<AzkarCategory>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final list = snapshot.data!.where((c) => c.title.contains(_query)).toList();
+          return Column(children: [
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: TextField(
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث في الأذكار والأدعية...'),
+                onChanged: (v) => setState(() => _query = v.trim()),
               ),
             ),
-          );
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.all(8),
+                itemCount: list.length,
+                itemBuilder: (context, index) {
+                  final category = list[index];
+                  return Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.auto_awesome),
+                      title: Text(category.title),
+                      subtitle: Text('عدد الأذكار: ${category.items.length}'),
+                      trailing: const Icon(Icons.arrow_forward_ios),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(builder: (_) => AzkarDetailScreen(category: category)),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ]);
         },
       );
 }
@@ -127,7 +153,7 @@ class _AzkarDetailScreenState extends State<AzkarDetailScreen> {
                   padding: const EdgeInsets.all(14),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Row(children: [
-                      Expanded(child: Text(widget.category.items[index].title, style: Theme.of(context).textTheme.titleMedium)),
+                      Expanded(child: Text('${index + 1} / ${widget.category.items.length}')),
                       IconButton.filledTonal(
                         tooltip: _speakingIndex == index ? 'إيقاف الاستماع' : 'استمع إلى الذكر',
                         onPressed: () => _toggleSpeech(index),
@@ -137,7 +163,7 @@ class _AzkarDetailScreenState extends State<AzkarDetailScreen> {
                     const SizedBox(height: 8),
                     Text(widget.category.items[index].text, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium?.copyWith(height: 1.9)),
                     const SizedBox(height: 8),
-                    Text(widget.category.items[index].count, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelLarge),
+                    Text('عدد المرات: ${widget.category.items[index].count}', textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelLarge),
                   ]),
                 ),
               ),

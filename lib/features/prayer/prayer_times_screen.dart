@@ -1,5 +1,6 @@
-﻿import 'dart:async';
+import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
@@ -29,6 +30,8 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
   bool _saving = false;
   DateTime _now = DateTime.now();
   Timer? _clock;
+  final AudioPlayer _preview = AudioPlayer();
+  String? _previewId;
 
   @override
   void initState() {
@@ -36,12 +39,16 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
     _clock = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
+    _preview.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _previewId = null);
+    });
     _loadSettings();
   }
 
   @override
   void dispose() {
     _clock?.cancel();
+    _preview.dispose();
     super.dispose();
   }
 
@@ -102,6 +109,24 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
     setState(() => _selectedSoundId = id);
     await AdhanNotificationService.instance.setSoundId(id);
     await _refreshSchedule();
+  }
+
+  Future<void> _togglePreview(AdhanSound sound) async {
+    await _preview.stop();
+    final start = _previewId != sound.id;
+    if (start) await _preview.play(AssetSource('audio/${sound.resource}.mp3'));
+    if (mounted) setState(() => _previewId = start ? sound.id : null);
+  }
+
+  Future<void> _testNotification() async {
+    try {
+      await AdhanNotificationService.instance.scheduleTest();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('هيوصلك تنبيه بالأذان بعد ١٠ ثواني. ارفع صوت الإشعارات.')));
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت التجربة: $error')));
+    }
   }
 
   Future<void> _saveLocation(PrayerLocation location) async {
@@ -249,19 +274,33 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
             ]),
           ),
           Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(children: [
-                const Icon(Icons.volume_up_outlined),
-                const SizedBox(width: 12),
-                const Expanded(child: Text('صوت الأذان')),
-                DropdownButton<String>(
-                  value: _selectedSoundId,
-                  items: [for (final sound in AdhanSound.options) DropdownMenuItem(value: sound.id, child: Text(sound.name))],
-                  onChanged: _selectSound,
+            child: Column(children: [
+              const ListTile(
+                leading: Icon(Icons.volume_up_outlined),
+                title: Text('صوت الأذان'),
+                subtitle: Text('اضغط على الصوت لاختياره، وعلى ▶ لسماعه'),
+              ),
+              for (final sound in AdhanSound.options)
+                ListTile(
+                  leading: Icon(sound.id == _selectedSoundId ? Icons.radio_button_checked : Icons.radio_button_off),
+                  title: Text(sound.name),
+                  onTap: () => _selectSound(sound.id),
+                  trailing: IconButton(
+                    tooltip: 'استماع',
+                    icon: Icon(_previewId == sound.id ? Icons.stop : Icons.play_arrow),
+                    onPressed: () => _togglePreview(sound),
+                  ),
                 ),
-              ]),
-            ),
+              TextButton.icon(
+                onPressed: _testNotification,
+                icon: const Icon(Icons.notifications_active_outlined),
+                label: const Text('جرّب تنبيه الأذان بعد ١٠ ثواني'),
+              ),
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text('التسجيلات من ويكيميديا كومنز: Adam-synagda (CC0)، Andrewler (CC BY-SA 4.0)، Aishatu98 (CC0).', style: TextStyle(fontSize: 11)),
+              ),
+            ]),
           ),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),

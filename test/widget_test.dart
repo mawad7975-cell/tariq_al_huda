@@ -20,14 +20,18 @@ void main() {
     expect(PrayerCalculator.hijriDate(DateTime(2026, 12, 31)), contains('هـ'));
   });
 
-  test('provides all requested Azkar categories with readable text', () {
-    expect(azkarCategories.map((category) => category.title), [
-      'أذكار الصباح',
-      'أذكار المساء',
-      'أذكار بعد الصلاة',
-      'أدعية قرآنية',
-    ]);
-    expect(azkarCategories.every((category) => category.items.isNotEmpty), isTrue);
-    expect(azkarCategories.expand((category) => category.items).every((item) => item.text.isNotEmpty), isTrue);
+  test('prayer times are local, with Cairo Dhuhr near 10:00 UTC', () {
+    const cairo = PrayerLocation(city: 'القاهرة، مصر', latitude: 30.0444, longitude: 31.2357);
+    final dhuhr = PrayerCalculator.forDate(cairo, DateTime(2026, 12, 31))[2].time;
+
+    expect(dhuhr.isUtc, isFalse);
+    expect(dhuhr.toUtc().hour, anyOf(9, 10));
+  });
+
+  testWidgets('loads all bundled Azkar categories', (tester) async {
+    final categories = (await tester.runAsync(loadAzkar))!;
+
+    expect(categories.length, 133);
+    expect(categories.every((c) => c.items.isNotEmpty), isTrue);
   });
 }

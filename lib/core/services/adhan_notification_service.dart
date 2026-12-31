@@ -14,9 +14,9 @@ class AdhanSound {
   const AdhanSound(this.id, this.name, this.resource);
 
   static const options = <AdhanSound>[
-    AdhanSound('cc0_beautiful', 'أذان 1 — CC0', 'adhan_cc0_beautiful'),
-    AdhanSound('cc_by_sa', 'أذان 2 — CC BY-SA', 'adhan_cc_by_sa'),
-    AdhanSound('cc0_short', 'أذان 3 — CC0', 'adhan_cc0_short'),
+    AdhanSound('cc0_beautiful', 'أذان 1', 'adhan_cc0_beautiful'),
+    AdhanSound('cc_by_sa', 'أذان 2', 'adhan_cc_by_sa'),
+    AdhanSound('cc0_short', 'أذان 3 (قصير)', 'adhan_cc0_short'),
   ];
 }
 
@@ -76,6 +76,33 @@ class AdhanNotificationService {
     await prefs.setString('adhan_sound_id', id);
   }
 
+  /// Fires the selected adhan notification after a few seconds, to test it.
+  Future<void> scheduleTest() async {
+    await requestAndroidPermissions();
+    final id = await selectedSoundId();
+    final sound = AdhanSound.options.firstWhere((item) => item.id == id);
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    final canExact = await android?.canScheduleExactNotifications() ?? false;
+    await _plugin.zonedSchedule(
+      id: 999999999,
+      title: 'تجربة الأذان',
+      body: 'طريق الهدى',
+      scheduledDate: tz.TZDateTime.now(tz.local).add(const Duration(seconds: 10)),
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'adhan_${sound.id}',
+          'الأذان — ${sound.name}',
+          importance: Importance.max,
+          priority: Priority.max,
+          sound: RawResourceAndroidNotificationSound(sound.resource),
+        ),
+      ),
+      androidScheduleMode: canExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
   Future<void> schedule(PrayerLocation location) async {
     await initialize();
     final prefs = await SharedPreferences.getInstance();
@@ -100,15 +127,7 @@ class AdhanNotificationService {
         final prayer = entries[prayerIndex];
         if (!schedulable.contains(prayer.id)) continue;
         if (!(prefs.getBool('adhan_${prayer.id}') ?? true)) continue;
-        final localTime = prayer.time;
-        final scheduled = tz.TZDateTime(
-          tz.local,
-          localTime.year,
-          localTime.month,
-          localTime.day,
-          localTime.hour,
-          localTime.minute,
-        );
+        final scheduled = tz.TZDateTime.from(prayer.time, tz.local);
         if (!scheduled.isAfter(tz.TZDateTime.now(tz.local))) continue;
         final dateKey = (date.year % 100) * 10000 + date.month * 100 + date.day;
         final id = dateKey * 10 + prayerIndex;

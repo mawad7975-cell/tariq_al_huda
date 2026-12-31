@@ -40,12 +40,12 @@ class PrayerCalculator {
       calculationParameters: params,
     );
     return [
-      PrayerTimeEntry(id: 'fajr', name: 'الفجر', time: result.fajr),
-      PrayerTimeEntry(id: 'sunrise', name: 'الشروق', time: result.sunrise, hasAdhan: false),
-      PrayerTimeEntry(id: 'dhuhr', name: 'الظهر', time: result.dhuhr),
-      PrayerTimeEntry(id: 'asr', name: 'العصر', time: result.asr),
-      PrayerTimeEntry(id: 'maghrib', name: 'المغرب', time: result.maghrib),
-      PrayerTimeEntry(id: 'isha', name: 'العشاء', time: result.isha),
+      PrayerTimeEntry(id: 'fajr', name: 'الفجر', time: result.fajr.toLocal()),
+      PrayerTimeEntry(id: 'sunrise', name: 'الشروق', time: result.sunrise.toLocal(), hasAdhan: false),
+      PrayerTimeEntry(id: 'dhuhr', name: 'الظهر', time: result.dhuhr.toLocal()),
+      PrayerTimeEntry(id: 'asr', name: 'العصر', time: result.asr.toLocal()),
+      PrayerTimeEntry(id: 'maghrib', name: 'المغرب', time: result.maghrib.toLocal()),
+      PrayerTimeEntry(id: 'isha', name: 'العشاء', time: result.isha.toLocal()),
     ];
   }
 

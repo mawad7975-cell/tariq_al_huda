@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'quran_audio_service.dart';
 import 'quran_reader_screen.dart';
@@ -42,60 +43,19 @@ class _QuranScreenState extends State<QuranScreen> {
   }
 
   Future<void> _loadSurahs() async {
-    try {
-      final jsonStr = await DefaultAssetBundle.of(context).loadString('assets/content_packages.json');
-      final data = json.decode(jsonStr);
-      final packages = data['packages'] as List;
-      final quranPkg = packages.firstWhere((p) => p['id'] == 'quran', orElse: () => null);
-      if (quranPkg != null && quranPkg['content'] != null && quranPkg['content']['surahs'] != null) {
-        final list = (quranPkg['content']['surahs'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-        if (list.length < 114) {
-          _populateFullSurahs(list);
-        } else {
-          setState(() {
-            _surahs = list;
-            _isLoading = false;
-          });
-          _refreshDownloadedSurahs();
-        }
-        return;
-      }
-    } catch (_) {}
-
-    _populateFullSurahs([]);
-  }
-
-  void _populateFullSurahs(List<Map<String, dynamic>> existing) {
-    Map<int, Map<String, dynamic>> mapExisting = {};
-    for (var s in existing) {
-      if (s['number'] != null) {
-        mapExisting[s['number'] as int] = s;
-      }
-    }
-
-    final full = List.generate(114, (i) {
-      int num = i + 1;
-      if (mapExisting.containsKey(num)) {
-        var existingSurah = mapExisting[num]!;
-        if (existingSurah['type'] == null) {
-          existingSurah['type'] = _isMadani(num) ? 'مدنية' : 'مكية';
-        }
-        if (existingSurah['versesCount'] == null) {
-          existingSurah['versesCount'] = (existingSurah['verses'] as List?)?.length ?? _getSurahVersesCount(num);
-        }
-        return existingSurah;
-      }
-
-      String type = _isMadani(num) ? 'مدنية' : 'مكية';
-      return {
-        'number': num,
-        'name': _getSurahName(num),
-        'type': type,
-        'versesCount': _getSurahVersesCount(num),
-        'verses': _getDefaultVerses(num),
+    final raw = await rootBundle.loadString('assets/quran.json');
+    final data = json.decode(raw) as List;
+    final full = List.generate(data.length, (i) {
+      final verses = data[i]['v'] as List;
+      return <String, dynamic>{
+        'number': i + 1,
+        'name': _getSurahName(i + 1),
+        'type': data[i]['t'],
+        'versesCount': verses.length,
+        'verses': [for (var v = 0; v < verses.length; v++) {'number': v + 1, 'text': verses[v]}],
       };
     });
-
+    if (!mounted) return;
     setState(() {
       _surahs = full;
       _isLoading = false;
@@ -104,6 +64,7 @@ class _QuranScreenState extends State<QuranScreen> {
   }
 
   Future<void> _refreshDownloadedSurahs() async {
+    await _audioService.loadSelected();
     final downloaded = <int>{};
     for (var number = 1; number <= 114; number++) {
       if (await _audioService.isDownloaded(number)) downloaded.add(number);
@@ -162,11 +123,6 @@ class _QuranScreenState extends State<QuranScreen> {
     if (mounted) setState(() => _downloadedSurahs.remove(number));
   }
 
-  bool _isMadani(int num) {
-    const madaniNums = [2, 3, 4, 5, 8, 9, 22, 24, 33, 47, 48, 49, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 76, 98, 110];
-    return madaniNums.contains(num);
-  }
-
   String _getSurahName(int num) {
     const names = [
       "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال", "التوبة", "يونس",
@@ -184,45 +140,6 @@ class _QuranScreenState extends State<QuranScreen> {
     ];
     if (num >= 1 && num <= names.length) return names[num - 1];
     return "سورة $num";
-  }
-
-  int _getSurahVersesCount(int num) {
-    const counts = [
-      7, 286, 200, 176, 120, 165, 206, 75, 129, 109,
-      123, 111, 43, 52, 99, 128, 111, 110, 98, 135,
-      112, 78, 118, 64, 77, 227, 93, 88, 69, 60,
-      34, 30, 73, 54, 45, 83, 182, 88, 75, 85,
-      54, 53, 89, 59, 37, 35, 38, 29, 18, 45,
-      60, 49, 62, 55, 78, 96, 29, 22, 24, 13,
-      14, 11, 11, 18, 12, 12, 30, 52, 52, 44,
-      28, 28, 20, 56, 40, 31, 50, 40, 46, 42,
-      29, 19, 36, 25, 22, 17, 19, 26, 30, 20,
-      15, 21, 11, 8, 8, 19, 5, 8, 8, 11,
-      11, 8, 3, 9, 5, 4, 7, 3, 6, 3,
-      5, 4, 5, 6
-    ];
-    if (num >= 1 && num <= counts.length) return counts[num - 1];
-    return 10;
-  }
-
-  List<Map<String, dynamic>> _getDefaultVerses(int num) {
-    int count = _getSurahVersesCount(num);
-    return List.generate(count, (i) {
-      int vNum = i + 1;
-      if (num == 1) {
-        const fatiha = [
-          "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
-          "الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ",
-          "الرَّحْمَٰنِ الرَّحِيمِ",
-          "مَالِكِ يَوْمِ الدِّينِ",
-          "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ",
-          "اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ",
-          "صِرَاطَ الَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ الْمَغْضُوبِ عَلَيْهِمْ وَلَا الضَّالِّينَ"
-        ];
-        return {'number': vNum, 'text': fatiha[i % fatiha.length]};
-      }
-      return {'number': vNum, 'text': 'آية رقم $vNum من سورة ${_getSurahName(num)} المباركة (بسم الله الرحمن الرحيم)'};
-    });
   }
 
   @override
@@ -256,7 +173,10 @@ class _QuranScreenState extends State<QuranScreen> {
                   MaterialPageRoute(
                     builder: (_) => QuranReaderScreen(surah: surah, initialVerse: _lastReadVerse ?? 1, allSurahs: _surahs),
                   ),
-                ).then((_) => _loadLastRead());
+                ).then((_) {
+                  _loadLastRead();
+                  _refreshDownloadedSurahs();
+                });
               },
             ),
         ],
@@ -319,7 +239,10 @@ class _QuranScreenState extends State<QuranScreen> {
                         MaterialPageRoute(
                           builder: (_) => QuranReaderScreen(surah: surah, initialVerse: _lastReadVerse ?? 1, allSurahs: _surahs),
                         ),
-                      ).then((_) => _loadLastRead());
+                      ).then((_) {
+                  _loadLastRead();
+                  _refreshDownloadedSurahs();
+                });
                     },
                     child: const Text('تابع القراءة'),
                   ),
@@ -374,7 +297,10 @@ class _QuranScreenState extends State<QuranScreen> {
                         MaterialPageRoute(
                           builder: (_) => QuranReaderScreen(surah: surah, allSurahs: _surahs),
                         ),
-                      ).then((_) => _loadLastRead());
+                      ).then((_) {
+                  _loadLastRead();
+                  _refreshDownloadedSurahs();
+                });
                     },
                   ),
                 );

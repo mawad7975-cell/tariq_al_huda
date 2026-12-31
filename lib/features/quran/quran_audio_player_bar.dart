@@ -1,4 +1,6 @@
-﻿import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'quran_audio_service.dart';
 
@@ -21,60 +23,131 @@ class _QuranAudioPlayerBarState extends State<QuranAudioPlayerBar> {
   bool _isPlaying = false;
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
-  String _selectedReciter = 'مشاري العفاسي';
-
-  final List<Map<String, String>> _reciters = [
-    {'name': 'مشاري العفاسي', 'id': 'ar.alafasy'},
-    {'name': 'عبد الباسط عبد الصمد', 'id': 'ar.abdulbasit'},
-    {'name': 'محمد صديق المنشاوي', 'id': 'ar.minshawi'},
-    {'name': 'محمود خليل الحصري', 'id': 'ar.husary'},
-    {'name': 'ماهر المعيقلي', 'id': 'ar.maher'},
-  ];
+  bool _paused = false;
+  bool _downloaded = false;
+  double? _progress;
+  final List<StreamSubscription<dynamic>> _subs = [];
 
   @override
   void initState() {
     super.initState();
-    _initAudio();
-  }
-
-  void _initAudio() {
-    _audioService.player.onPlayerStateChanged.listen((state) {
+    final player = _audioService.player;
+    _subs.add(player.onPlayerStateChanged.listen((state) {
       if (mounted) {
         setState(() {
           _isPlaying = state == PlayerState.playing;
+          _paused = state == PlayerState.paused;
         });
       }
-    });
+    }));
+    _subs.add(player.onDurationChanged.listen((d) {
+      if (mounted) setState(() => _duration = d);
+    }));
+    _subs.add(player.onPositionChanged.listen((p) {
+      if (mounted) setState(() => _position = p);
+    }));
+    _audioService.loadSelected().then((_) => _refreshDownloaded());
+  }
 
-    _audioService.player.onDurationChanged.listen((newDuration) {
-      if (mounted) {
-        setState(() {
-          _duration = newDuration;
-        });
-      }
-    });
-
-    _audioService.player.onPositionChanged.listen((newPosition) {
-      if (mounted) {
-        setState(() {
-          _position = newPosition;
-        });
-      }
-    });
+  @override
+  void didUpdateWidget(QuranAudioPlayerBar old) {
+    super.didUpdateWidget(old);
+    if (old.surahNumber != widget.surahNumber) _reset();
   }
 
   @override
   void dispose() {
-    // Keep playing or stop depending on design. Usually keep or stop.
+    for (final sub in _subs) {
+      sub.cancel();
+    }
     super.dispose();
   }
 
+  Future<void> _reset() async {
+    await _audioService.stop();
+    _paused = false;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    await _refreshDownloaded();
+  }
+
+  Future<void> _refreshDownloaded() async {
+    final value = await _audioService.isDownloaded(widget.surahNumber);
+    if (mounted) setState(() => _downloaded = value);
+  }
+
+  void _showError(Object error) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر التشغيل أو التنزيل: $error')));
+  }
+
   Future<void> _togglePlay() async {
-    if (_isPlaying) {
-      await _audioService.pause();
-    } else {
-      await _audioService.playSurah(widget.surahNumber, _selectedReciter);
+    try {
+      if (_isPlaying) {
+        await _audioService.pause();
+      } else if (_paused) {
+        await _audioService.resume();
+      } else {
+        await _audioService.playSurah(widget.surahNumber);
+      }
+    } catch (error) {
+      _showError(error);
     }
+  }
+
+  Future<void> _download() async {
+    setState(() => _progress = 0);
+    try {
+      await _audioService.downloadSurah(widget.surahNumber, onProgress: (v) {
+        if (mounted) setState(() => _progress = v);
+      });
+    } catch (error) {
+      _showError(error);
+    }
+    if (mounted) setState(() => _progress = null);
+    await _refreshDownloaded();
+  }
+
+  Future<void> _chooseReciter() async {
+    final future = _audioService.reciters();
+    var query = '';
+    final chosen = await showModalBottomSheet<Reciter>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => FractionallySizedBox(
+        heightFactor: 0.85,
+        child: StatefulBuilder(
+          builder: (context, setSheet) => FutureBuilder<List<Reciter>>(
+            future: future,
+            builder: (context, snapshot) {
+              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+              final list = snapshot.data!.where((r) => r.name.contains(query)).toList();
+              return Column(children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                    decoration: InputDecoration(hintText: 'ابحث عن قارئ (${snapshot.data!.length} تلاوة)'),
+                    onChanged: (v) => setSheet(() => query = v.trim()),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: list.length,
+                    itemBuilder: (context, i) => ListTile(
+                      title: Text(list[i].name),
+                      enabled: list[i].has(widget.surahNumber),
+                      onTap: () => Navigator.pop(context, list[i]),
+                    ),
+                  ),
+                ),
+              ]);
+            },
+          ),
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    await _audioService.select(chosen);
+    await _reset();
   }
 
   @override
@@ -110,26 +183,16 @@ class _QuranAudioPlayerBarState extends State<QuranAudioPlayerBar> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              DropdownButton<String>(
-                value: _selectedReciter,
-                isDense: true,
-                items: _reciters.map((r) {
-                  return DropdownMenuItem<String>(
-                    value: r['name']!,
-                    child: Text(r['name']!, style: const TextStyle(fontSize: 12)),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() => _selectedReciter = val);
-                    if (_isPlaying) {
-                      _audioService.playSurah(widget.surahNumber, _selectedReciter);
-                    }
-                  }
-                },
+              Flexible(
+                child: TextButton.icon(
+                  onPressed: _progress == null ? _chooseReciter : null,
+                  icon: const Icon(Icons.record_voice_over),
+                  label: Text(_audioService.selected.name, overflow: TextOverflow.ellipsis),
+                ),
               ),
             ],
           ),
+          if (_progress != null) LinearProgressIndicator(value: _progress),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 3,
@@ -171,6 +234,11 @@ class _QuranAudioPlayerBarState extends State<QuranAudioPlayerBar> {
                 icon: const Icon(Icons.stop),
                 iconSize: 22,
                 onPressed: () => _audioService.stop(),
+              ),
+              IconButton(
+                tooltip: _downloaded ? 'محفوظة للاستماع دون إنترنت' : 'حفظ السورة بصوت هذا القارئ',
+                icon: Icon(_downloaded ? Icons.download_done : Icons.download),
+                onPressed: _downloaded || _progress != null ? null : _download,
               ),
             ],
           ),

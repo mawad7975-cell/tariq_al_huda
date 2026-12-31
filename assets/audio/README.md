@@ -5,3 +5,7 @@
 - `adhan_cc0_short.mp3`: “Adhan.ogg”, recorded and released under CC0 1.0 by Aishatu98. Original: https://commons.wikimedia.org/wiki/File:Adhan.ogg
 
 The audio was transcoded from Ogg Vorbis to MP3 for Android notification compatibility. The CC BY-SA recording remains licensed under CC BY-SA 4.0; adaptations must be shared under the same or a compatible license.
+
+## Data sources
+- `assets/quran.json`: npm `quran-json` 3.1.2 (CC BY 4.0).
+- `assets/azkar.json`: Hisn al-Muslim from https://github.com/rn0x/Adhkar-json, plus Quranic supplications.
