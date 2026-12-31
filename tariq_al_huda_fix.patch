@@ -1,0 +1,122 @@
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 76fca64..ac272a1 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -19,7 +19,7 @@ android {
+         applicationId = "com.example.tariq_al_huda"
+         // You can update the following values to match your application needs.
+         // For more information, see: https://flutter.dev/to/review-gradle-config.
+-        minSdk = 23
++        minSdk = 24
+         targetSdk = 34
+         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
+         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
+diff --git a/android/app/src/main/res/raw/keep.xml b/android/app/src/main/res/raw/keep.xml
+new file mode 100644
+index 0000000..476bc57
+--- /dev/null
++++ b/android/app/src/main/res/raw/keep.xml
+@@ -0,0 +1,3 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources xmlns:tools="http://schemas.android.com/tools"
++    tools:keep="@raw/adhan_cc0_beautiful,@raw/adhan_cc_by_sa,@raw/adhan_cc0_short,@mipmap/ic_launcher,@drawable/*" />
+diff --git a/android/build.gradle.kts b/android/build.gradle.kts
+index 57a36e1..c40a5e9 100644
+--- a/android/build.gradle.kts
++++ b/android/build.gradle.kts
+@@ -23,26 +23,12 @@ tasks.register<Delete>("clean") {
+     delete(rootProject.layout.buildDirectory)
+ }
+ 
+-// Some plugins still compile against android-33; raise every library module.
++// Some plugins still compile against an older SDK; raise every library module.
++// Each plugin keeps its own Java/Kotlin JVM target (the app uses 11, see app/build.gradle.kts).
+ subprojects {
+     pluginManager.withPlugin("com.android.library") {
+         extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension>("androidComponents") {
+             finalizeDsl { it.compileSdk = 37 }
+         }
+     }
+-    
+-    // Force JVM target 11 for all subprojects (Java and Kotlin) to avoid incompatibility
+-    plugins.withId("com.android.base") {
+-        extensions.findByType<com.android.build.gradle.BaseExtension>()?.let { androidExt ->
+-            androidExt.compileOptions {
+-                sourceCompatibility = JavaVersion.VERSION_11
+-                targetCompatibility = JavaVersion.VERSION_11
+-            }
+-        }
+-    }
+-    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+-        compilerOptions {
+-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+-        }
+-    }
+ }
+diff --git a/android/gradle.properties b/android/gradle.properties
+index e96108c..02071b7 100644
+--- a/android/gradle.properties
++++ b/android/gradle.properties
+@@ -4,3 +4,5 @@ android.useAndroidX=true
+ android.newDsl=false
+ # This builtInKotlin flag was added by the Flutter template
+ android.builtInKotlin=false
++# Some plugins declare different Java/Kotlin targets; do not fail the build for it
++kotlin.jvm.target.validation.mode=warning
+diff --git a/lib/core/services/adhan_notification_service.dart b/lib/core/services/adhan_notification_service.dart
+index 21353ea..8274162 100644
+--- a/lib/core/services/adhan_notification_service.dart
++++ b/lib/core/services/adhan_notification_service.dart
+@@ -39,7 +39,7 @@ class AdhanNotificationService {
+     const settings = InitializationSettings(
+       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+     );
+-    await _plugin.initialize(settings);
++    await _plugin.initialize(settings: settings);
+     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+     for (final sound in AdhanSound.options) {
+       await android?.createNotificationChannel(AndroidNotificationChannel(
+@@ -113,11 +113,11 @@ class AdhanNotificationService {
+         final dateKey = (date.year % 100) * 10000 + date.month * 100 + date.day;
+         final id = dateKey * 10 + prayerIndex;
+         await _plugin.zonedSchedule(
+-          id,
+-          'حان وقت صلاة ${prayer.name}',
+-          'طريق الهدى — ${location.city}',
+-          scheduled,
+-          NotificationDetails(
++          id: id,
++          title: 'حان وقت صلاة ${prayer.name}',
++          body: 'طريق الهدى — ${location.city}',
++          scheduledDate: scheduled,
++          notificationDetails: NotificationDetails(
+             android: AndroidNotificationDetails(
+               'adhan_${sound.id}',
+               'الأذان — ${sound.name}',
+@@ -129,8 +129,6 @@ class AdhanNotificationService {
+             ),
+           ),
+           androidScheduleMode: mode,
+-          uiLocalNotificationDateInterpretation:
+-              UILocalNotificationDateInterpretation.absoluteTime,
+         );
+       }
+     }
+diff --git a/pubspec.yaml b/pubspec.yaml
+index 68e12c0..085d0cd 100644
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -16,10 +16,10 @@ dependencies:
+   geocoding: ^3.0.0
+   sensors_plus: ^6.1.0
+   adhan_dart: ^2.0.2
+-  flutter_local_notifications: ^17.2.4
++  flutter_local_notifications: ^23.2.0
+   flutter_tts: ^4.2.5
+-  flutter_timezone: ^3.0.1
+-  timezone: ^0.9.4
++  flutter_timezone: ^5.1.1
++  timezone: ^0.11.0
+ dev_dependencies:
+   flutter_test:
+     sdk: flutter

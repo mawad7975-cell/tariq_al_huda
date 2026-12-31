@@ -23,26 +23,12 @@ tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
 
-// Some plugins still compile against android-33; raise every library module.
+// Some plugins still compile against an older SDK; raise every library module.
+// Each plugin keeps its own Java/Kotlin JVM target (the app uses 11, see app/build.gradle.kts).
 subprojects {
     pluginManager.withPlugin("com.android.library") {
         extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension>("androidComponents") {
             finalizeDsl { it.compileSdk = 37 }
-        }
-    }
-    
-    // Force JVM target 11 for all subprojects (Java and Kotlin) to avoid incompatibility
-    plugins.withId("com.android.base") {
-        extensions.findByType<com.android.build.gradle.BaseExtension>()?.let { androidExt ->
-            androidExt.compileOptions {
-                sourceCompatibility = JavaVersion.VERSION_11
-                targetCompatibility = JavaVersion.VERSION_11
-            }
-        }
-    }
-    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
         }
     }
 }
