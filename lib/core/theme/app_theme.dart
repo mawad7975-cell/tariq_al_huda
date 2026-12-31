@@ -1,52 +1,47 @@
-
 import 'package:flutter/material.dart';
 
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData buildTheme({
-    required int primaryColorHex,
-    required bool isDark,
-  }) {
-    final seed = Color(primaryColorHex);
+  static const emerald = Color(0xFF0F4C3A);
+  static const gold = Color(0xFFB08D3E);
 
+  static ThemeData buildTheme({required int primaryColorHex, required bool isDark}) {
+    final paper = isDark ? const Color(0xFF0E1B17) : const Color(0xFFF6EEDB);
+    final page = isDark ? const Color(0xFF162822) : const Color(0xFFFCF7EA);
+    final ink = isDark ? const Color(0xFFEFE6CF) : const Color(0xFF22312A);
+    final accent = isDark ? const Color(0xFFD4B26A) : emerald;
     final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
+      seedColor: emerald,
       brightness: isDark ? Brightness.dark : Brightness.light,
-    );
+    ).copyWith(primary: accent, secondary: gold, surface: page, onSurface: ink);
 
     return ThemeData(
       useMaterial3: true,
-      brightness: isDark ? Brightness.dark : Brightness.light,
       colorScheme: scheme,
-      fontFamily: 'sans',
-
-      scaffoldBackgroundColor: isDark
-          ? const Color(0xFF101410)
-          : const Color(0xFFF8FAF7),
-
+      fontFamily: 'serif',
+      scaffoldBackgroundColor: paper,
       appBarTheme: const AppBarTheme(
         centerTitle: true,
         elevation: 0,
+        backgroundColor: emerald,
+        foregroundColor: Color(0xFFF6EEDB),
+        shape: Border(bottom: BorderSide(color: gold, width: 2)),
       ),
-
-      cardTheme: const CardThemeData(
+      cardTheme: CardThemeData(
         elevation: 0,
-        margin: EdgeInsets.only(bottom: 12),
+        color: page,
+        margin: const EdgeInsets.only(bottom: 12),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(
-            Radius.circular(18),
-          ),
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: gold.withValues(alpha: 0.45)),
         ),
       ),
-
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.all(
-            Radius.circular(14),
-          ),
-        ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: page,
+        indicatorColor: gold.withValues(alpha: 0.28),
       ),
+      inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
     );
   }
 }

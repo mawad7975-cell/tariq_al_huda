@@ -29,6 +29,7 @@ class _TariqAlHudaAppState extends State<TariqAlHudaApp> {
   );
   bool _isDark = false;
   int _currentIndex = 0;
+  static const _navTabs = [0, 1, 2, 4, 5];
   String _driveLink = '';
   String? _syncMessage;
   final _loader = const DriveUiLoader();
@@ -61,21 +62,20 @@ class _TariqAlHudaAppState extends State<TariqAlHudaApp> {
     return MaterialApp(
       debugShowCheckedModeBanner: false, title: _manifest.appName,
       theme: AppTheme.buildTheme(primaryColorHex: _manifest.primaryColorHex, isDark: _isDark),
-      locale: const Locale('ar'),
+      builder: (context, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
       home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(
-        appBar: AppBar(title: Text(_manifest.appName)),
+        appBar: _currentIndex == 4 || _currentIndex == 5 ? null : AppBar(title: Text(_manifest.appName)),
         body: IndexedStack(index: _currentIndex, children: screens),
-        bottomNavigationBar: NavigationBar(selectedIndex: _currentIndex,
-          onDestinationSelected: (i) => setState(() => _currentIndex = i),
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.grid_view), label: 'الرئيسية'),
-              NavigationDestination(icon: Icon(Icons.menu_book), label: 'القرآن'),
-              NavigationDestination(icon: Icon(Icons.auto_awesome), label: 'الأذكار'),
-              NavigationDestination(icon: Icon(Icons.local_library), label: 'المكتبة'),
-              NavigationDestination(icon: Icon(Icons.alarm), label: 'المواقيت'),
-              NavigationDestination(icon: Icon(Icons.explore), label: 'القبلة'),
-              NavigationDestination(icon: Icon(Icons.settings), label: 'الإعدادات'),
-            ]),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _navTabs.contains(_currentIndex) ? _navTabs.indexOf(_currentIndex) : 0,
+          onDestinationSelected: (i) => setState(() => _currentIndex = _navTabs[i]),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.mosque), label: 'الرئيسية'),
+            NavigationDestination(icon: Icon(Icons.menu_book), label: 'القرآن'),
+            NavigationDestination(icon: Icon(Icons.auto_awesome), label: 'الأذكار'),
+            NavigationDestination(icon: Icon(Icons.schedule), label: 'المواقيت'),
+            NavigationDestination(icon: Icon(Icons.explore), label: 'القبلة'),
+          ]),
       )),
     );
   }
