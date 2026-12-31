@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 class SettingsScreen extends StatefulWidget {
   final String initialDriveLink;
@@ -22,7 +23,6 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _controller;
-  bool _loading = false;
 
   @override
   void initState() {
@@ -44,16 +44,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  Future<void> _sync() async {
-    FocusScope.of(context).unfocus();
-    setState(() => _loading = true);
-    try {
-      await widget.onSyncDrive(_controller.text);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -71,39 +61,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        if (widget.syncMessage != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(widget.syncMessage!)),
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('مزامنة اختيارية ومتقدمة', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                const Text('التطبيق يعمل بالإعدادات المدمجة دون رابط. استخدم المزامنة فقط إذا أردت استيراد إعدادات واجهة خارجية.'),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _controller,
-                  keyboardType: TextInputType.url,
-                  textDirection: TextDirection.ltr,
-                  decoration: const InputDecoration(
-                    labelText: 'رابط أو ID ملف JSON في Google Drive',
-                    hintText: 'https://drive.google.com/file/d/...',
-                    prefixIcon: Icon(Icons.link),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: _loading ? null : _sync,
-                  icon: _loading
-                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.sync),
-                  label: Text(_loading ? 'جاري المزامنة...' : 'مزامنة الواجهات'),
-                ),
-              ],
-            ),
+          child: ListTile(
+            leading: const Icon(Icons.location_on),
+            title: const Text('إعدادات الموقع'),
+            subtitle: const Text('إعادة طلب أذونات الموقع'),
+            onTap: () async => await Geolocator.requestPermission(),
           ),
         ),
+        const SizedBox(height: 8),
+        if (widget.syncMessage != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(widget.syncMessage!)),
+// تم إزالة قسم المزامنة المتقدمة
       ],
     );
   }
