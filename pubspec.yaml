@@ -15,6 +15,11 @@ dependencies:
   geolocator: ^13.0.2
   geocoding: ^3.0.0
   sensors_plus: ^6.1.0
+  adhan_dart: ^2.0.2
+  flutter_local_notifications: ^23.2.0
+  flutter_tts: ^4.2.5
+  flutter_timezone: ^5.1.1
+  timezone: ^0.11.2
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -24,3 +29,5 @@ flutter:
   assets:
     - assets/ui_manifest.json
     - assets/content_packages.json
+    - assets/brand/logo_3d.png
+    - assets/audio/

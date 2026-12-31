@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -43,18 +41,12 @@ class HomeMenuScreen extends StatelessWidget {
               ),
             ),
           ),
-          child: CustomPaint(
-            painter: const _StarPainter(),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.mosque, size: 48, color: AppTheme.gold),
-                const SizedBox(height: 8),
-                Text(manifest.appName,
-                    style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: Color(0xFFF6EEDB))),
-                const Text('رفيقك للقرآن والذكر', style: TextStyle(color: Color(0xFFF6EEDB))),
-              ],
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.elliptical(180, 120),
+              bottom: Radius.circular(12),
             ),
+            child: Image.asset('assets/brand/logo_3d.png', fit: BoxFit.contain),
           ),
         ),
         const SizedBox(height: 16),
@@ -85,30 +77,4 @@ class HomeMenuScreen extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Faint eight-pointed stars: two squares rotated 45 degrees.
-class _StarPainter extends CustomPainter {
-  const _StarPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = AppTheme.gold.withValues(alpha: 0.18);
-    for (double x = 28; x < size.width; x += 56) {
-      for (double y = 80; y < size.height; y += 56) {
-        for (final angle in [0.0, math.pi / 4]) {
-          canvas.save();
-          canvas.translate(x, y);
-          canvas.rotate(angle);
-          canvas.drawRect(Rect.fromCircle(center: Offset.zero, radius: 18), paint);
-          canvas.restore();
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StarPainter oldDelegate) => false;
 }

@@ -1,4 +1,13 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:sensors_plus/sensors_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../core/services/prayer_calculator.dart';
 
 class QiblaCompassScreen extends StatefulWidget {
   const QiblaCompassScreen({super.key});
@@ -8,13 +17,174 @@ class QiblaCompassScreen extends StatefulWidget {
 }
 
 class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
+  static const _cairo = PrayerLocation(city: 'القاهرة، مصر', latitude: 30.0444, longitude: 31.2357);
+  PrayerLocation _location = _cairo;
+  StreamSubscription<MagnetometerEvent>? _magnetometerSubscription;
+  final List<double> _samples = [];
+  double? _heading;
+  bool? _sensorAvailable;
+  bool _unstable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLocation();
+    _startCompass();
+  }
+
+  Future<void> _loadLocation() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _location = PrayerLocation(
+        city: prefs.getString('prayer_city') ?? _cairo.city,
+        latitude: prefs.getDouble('prayer_latitude') ?? _cairo.latitude,
+        longitude: prefs.getDouble('prayer_longitude') ?? _cairo.longitude,
+      );
+    });
+  }
+
+  void _startCompass() {
+    try {
+      _magnetometerSubscription = magnetometerEventStream().listen((event) {
+        // A flat-phone magnetic heading estimate. The geographic bearing remains available
+        // when the device has no magnetometer or readings are disturbed.
+        final raw = (math.atan2(event.y, event.x) * 180 / math.pi + 360) % 360;
+        _samples.add(raw);
+        if (_samples.length > 8) _samples.removeAt(0);
+        final unstable = _samples.any((sample) => _angleDifference(sample, raw) > 25);
+        final sumSin = _samples.map((value) => math.sin(value * math.pi / 180)).reduce((a, b) => a + b);
+        final sumCos = _samples.map((value) => math.cos(value * math.pi / 180)).reduce((a, b) => a + b);
+        final average = (math.atan2(sumSin, sumCos) * 180 / math.pi + 360) % 360;
+        if (mounted) {
+          setState(() {
+            _heading = average;
+            _sensorAvailable = true;
+            _unstable = unstable;
+          });
+        }
+      }, onError: (_) {
+        if (mounted) {
+          setState(() {
+            _sensorAvailable = false;
+            _heading = null;
+          });
+        }
+      }, cancelOnError: true);
+    } catch (_) {
+      _sensorAvailable = false;
+    }
+  }
+
+  static double _angleDifference(double a, double b) {
+    final delta = (a - b).abs() % 360;
+    return delta > 180 ? 360 - delta : delta;
+  }
+
+  Future<void> _useCurrentLocation() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return;
+      final position = await Geolocator.getCurrentPosition();
+      final places = await placemarkFromCoordinates(position.latitude, position.longitude);
+      final p = places.isEmpty ? null : places.first;
+      final city = [p?.locality, p?.country].whereType<String>().where((s) => s.trim().isNotEmpty).join('، ');
+      final label = city.isEmpty ? 'موقعي الحالي' : city;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('prayer_city', label);
+      await prefs.setDouble('prayer_latitude', position.latitude);
+      await prefs.setDouble('prayer_longitude', position.longitude);
+      if (mounted) setState(() => _location = PrayerLocation(city: label, latitude: position.latitude, longitude: position.longitude));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تحديد الموقع الحالي. يمكنك ضبط المدينة من شاشة المواقيت.')));
+    }
+  }
+
+  @override
+  void dispose() {
+    _magnetometerSubscription?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bearing = PrayerCalculator.qiblaBearing(_location.latitude, _location.longitude);
+    final distance = Geolocator.distanceBetween(_location.latitude, _location.longitude, 21.422487, 39.826206) / 1000;
+    final relative = _heading == null ? bearing : (bearing - _heading! + 360) % 360;
+    final status = _sensorAvailable == false
+        ? 'لا يوجد حساس مغناطيسي؛ استخدم الدرجة الجغرافية من الشمال أدناه.'
+        : _unstable
+            ? 'القراءة غير مستقرة؛ أبعد الهاتف عن المعادن والمغناطيس وأعد المعايرة.'
+            : _heading == null
+                ? 'جاري قراءة الحساس المغناطيسي…'
+                : 'القراءة تقريبية. حرّك الهاتف على شكل رقم 8 للمعايرة.';
+
     return Scaffold(
-      appBar: AppBar(title: const Text("بوصلة القبلة")),
-      body: const Center(
-        child: Text("يرجى التأكد من توفر حساس المغناطيسية في هاتفك"),
+      appBar: AppBar(title: const Text('بوصلة القبلة')),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(children: [
+                Text(_location.city, style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                IconButton(onPressed: _useCurrentLocation, tooltip: 'تحديث الموقع', icon: const Icon(Icons.my_location)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: 230,
+                  height: 230,
+                  child: Stack(alignment: Alignment.center, children: [
+                    Container(
+                      width: 220,
+                      height: 220,
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Theme.of(context).colorScheme.secondary, width: 3)),
+                      child: const Center(child: Text('شمال', style: TextStyle(fontWeight: FontWeight.bold))),
+                    ),
+                    Transform.rotate(
+                      angle: relative * math.pi / 180,
+                      child: Icon(Icons.navigation, size: 104, color: Theme.of(context).colorScheme.primary),
+                    ),
+                    Positioned(bottom: 4, child: Text('اتجه نحو القبلة', style: Theme.of(context).textTheme.labelLarge)),
+                  ]),
+                ),
+                const SizedBox(height: 12),
+                Text(status, textAlign: TextAlign.center),
+                const SizedBox(height: 14),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                  _DirectionValue(label: 'اتجاه القبلة من الشمال', value: '${bearing.toStringAsFixed(1)}°'),
+                  _DirectionValue(label: 'المسافة إلى مكة', value: '${distance.toStringAsFixed(0)} كم'),
+                ]),
+                if (_heading != null) ...[
+                  const SizedBox(height: 10),
+                  Text('قراءة البوصلة من الشمال: ${_heading!.toStringAsFixed(1)}°'),
+                ],
+              ]),
+            ),
+          ),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('للمعايرة: ضع الهاتف أفقياً بعيداً عن الأغطية المغناطيسية والسماعات والمعادن، ثم حرّكه ببطء على شكل رقم 8. إذا تعذرت القراءة، استخدم درجة القبلة من الشمال والمسافة الظاهرتين؛ وهما محسوبتان من إحداثيات المدينة المحفوظة.'),
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+class _DirectionValue extends StatelessWidget {
+  final String label;
+  final String value;
+  const _DirectionValue({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Text(label, textAlign: TextAlign.center),
+        const SizedBox(height: 4),
+        Text(value, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+      ]);
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'quran_audio_service.dart';
 import 'quran_reader_screen.dart';
 
 class QuranScreen extends StatefulWidget {
@@ -20,6 +21,10 @@ class _QuranScreenState extends State<QuranScreen> {
   int? _lastReadVerse;
   List<Map<String, dynamic>> _surahs = [];
   bool _isLoading = true;
+  final QuranAudioService _audioService = QuranAudioService();
+  final Set<int> _downloadedSurahs = {};
+  final Set<int> _downloadingSurahs = {};
+  final Map<int, double> _downloadProgress = {};
 
   @override
   void initState() {
@@ -51,6 +56,7 @@ class _QuranScreenState extends State<QuranScreen> {
             _surahs = list;
             _isLoading = false;
           });
+          _refreshDownloadedSurahs();
         }
         return;
       }
@@ -94,6 +100,66 @@ class _QuranScreenState extends State<QuranScreen> {
       _surahs = full;
       _isLoading = false;
     });
+    _refreshDownloadedSurahs();
+  }
+
+  Future<void> _refreshDownloadedSurahs() async {
+    final downloaded = <int>{};
+    for (var number = 1; number <= 114; number++) {
+      if (await _audioService.isDownloaded(number)) downloaded.add(number);
+    }
+    if (mounted) {
+      setState(() {
+        _downloadedSurahs
+          ..clear()
+          ..addAll(downloaded);
+      });
+    }
+  }
+
+  Future<void> _downloadSurah(int number) async {
+    setState(() {
+      _downloadingSurahs.add(number);
+      _downloadProgress[number] = 0;
+    });
+    try {
+      await _audioService.downloadSurah(number, onProgress: (value) {
+        if (mounted) setState(() => _downloadProgress[number] = value);
+      });
+      if (mounted) {
+        setState(() {
+          _downloadedSurahs.add(number);
+          _downloadingSurahs.remove(number);
+          _downloadProgress.remove(number);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم تنزيل سورة ${_getSurahName(number)} للاستماع دون إنترنت.')));
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _downloadingSurahs.remove(number);
+          _downloadProgress.remove(number);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تنزيل السورة: $error')));
+      }
+    }
+  }
+
+  Future<void> _deleteSurahAudio(int number) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف التنزيل؟'),
+        content: Text('سيُحذف ملف سورة ${_getSurahName(number)} من الجهاز.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _audioService.deleteSurah(number);
+    if (mounted) setState(() => _downloadedSurahs.remove(number));
   }
 
   bool _isMadani(int num) {
@@ -266,7 +332,7 @@ class _QuranScreenState extends State<QuranScreen> {
               itemCount: filtered.length,
               itemBuilder: (context, index) {
                 final surah = filtered[index];
-                final num = surah['number'];
+                final int num = surah['number'] as int;
                 final name = surah['name'];
                 final type = surah['type'];
                 final vCount = surah['versesCount'] ?? (surah['verses'] as List?)?.length ?? 0;
@@ -281,7 +347,27 @@ class _QuranScreenState extends State<QuranScreen> {
                     ),
                     title: Text('سورة $name', style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text('النوع: $type  •  عدد الآيات: $vCount'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (_downloadingSurahs.contains(num))
+                        SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: CircularProgressIndicator(value: (_downloadProgress[num] ?? 0) > 0 ? _downloadProgress[num] : null, strokeWidth: 3),
+                        )
+                      else if (_downloadedSurahs.contains(num))
+                        IconButton(
+                          tooltip: 'تم التحميل — اضغط للحذف',
+                          onPressed: () => _deleteSurahAudio(num),
+                          icon: const Icon(Icons.download_done, color: Colors.green),
+                        )
+                      else
+                        IconButton(
+                          tooltip: 'تحميل السورة للاستماع دون إنترنت',
+                          onPressed: () => _downloadSurah(num),
+                          icon: const Icon(Icons.download),
+                        ),
+                      const Icon(Icons.arrow_forward_ios, size: 16),
+                    ]),
                     onTap: () {
                       Navigator.push(
                         context,
@@ -300,4 +386,3 @@ class _QuranScreenState extends State<QuranScreen> {
     );
   }
 }
-
