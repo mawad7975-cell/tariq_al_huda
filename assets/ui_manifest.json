@@ -1,0 +1,13 @@
+{
+  "appName": "طريق الهدى",
+  "primaryColorHex": "#1B5E20",
+  "menuItems": [
+    "القرآن الكريم",
+    "الأذكار اليومية",
+    "المكتبة الإسلامية",
+    "الإعدادات"
+  ],
+  "quranSourceUrl": "",
+  "azkarSourceUrl": "",
+  "librarySourceUrl": ""
+}
