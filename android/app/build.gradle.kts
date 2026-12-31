@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.example.tariq_al_huda"
-    compileSdk = 34
+    compileSdk = 37
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
