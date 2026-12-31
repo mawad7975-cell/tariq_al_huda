@@ -34,7 +34,42 @@ class ContentPackageService {
   Future<Map<String, dynamic>?> installed(String id) async {
     final file = await _file(id);
     if (!await file.exists()) return null;
-    try { return Map<String, dynamic>.from(jsonDecode(await file.readAsString()) as Map); } catch (_) { return null; }
+    try { 
+      final data = Map<String, dynamic>.from(jsonDecode(await file.readAsString()) as Map);
+      final content = data['content'];
+      if (content is! Map || content.isEmpty) return null;
+      return data;
+    } catch (_) { return null; }
+  }
+
+  Future<bool> isPackageInstalled(String packageId) async {
+    final record = await installed(packageId);
+    if (record != null) return true;
+    // Check fallback in catalog / assets if embedded
+    try {
+      final packages = await catalog();
+      final match = packages.firstWhere((p) => p.id == packageId, orElse: () => const ContentPackage(id: '', title: '', version: '', sizeLabel: '', description: '', downloadUrl: '', content: {}));
+      if (match.id.isNotEmpty && match.downloadUrl.trim().isEmpty && match.content.isNotEmpty) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<Map<String, dynamic>?> loadInstalledPackageContent(String packageId) async {
+    final record = await installed(packageId);
+    if (record != null && record['content'] is Map) {
+      return Map<String, dynamic>.from(record['content'] as Map);
+    }
+    // Fallback to bundled assets content if present and downloadUrl is empty
+    try {
+      final packages = await catalog();
+      final match = packages.firstWhere((p) => p.id == packageId, orElse: () => const ContentPackage(id: '', title: '', version: '', sizeLabel: '', description: '', downloadUrl: '', content: {}));
+      if (match.id.isNotEmpty && match.downloadUrl.trim().isEmpty && match.content.isNotEmpty) {
+        return match.content;
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> install(ContentPackage package, {void Function(double)? onProgress}) async {

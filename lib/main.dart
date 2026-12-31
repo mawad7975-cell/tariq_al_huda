@@ -47,8 +47,8 @@ class _TariqAlHudaAppState extends State<TariqAlHudaApp> {
   Widget build(BuildContext context) {
     final screens = [
       HomeMenuScreen(manifest: _manifest, statusMessage: null, onSelectTab: (i) => setState(() => _currentIndex = i)),
-      const QuranScreen(sourceUrl: ''),
-      const AzkarScreen(sourceUrl: ''),
+      QuranScreen(sourceUrl: '', onOpenLibrary: () => setState(() => _currentIndex = 3)),
+      AzkarScreen(sourceUrl: '', onOpenLibrary: () => setState(() => _currentIndex = 3)),
       const LibraryScreen(),
       SettingsScreen(initialDriveLink: _driveLink, isDark: _isDark,
         onToggleDark: (v) => setState(() => _isDark = v), onSyncDrive: _syncFromDrive,

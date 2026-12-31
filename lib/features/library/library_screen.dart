@@ -20,7 +20,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _refreshInstalled() async {
     final packages = await _catalog;
-    for (final p in packages) { _installed[p.id] = await _service.installed(p.id); }
+    for (final p in packages) { 
+      final isRealInstalled = await _service.installed(p.id) != null;
+      if (isRealInstalled) {
+        _installed[p.id] = await _service.installed(p.id);
+      } else {
+        _installed[p.id] = null;
+      }
+    }
     if (mounted) setState(() {});
   }
 
