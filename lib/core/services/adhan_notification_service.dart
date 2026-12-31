@@ -39,7 +39,7 @@ class AdhanNotificationService {
     const settings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     );
-    await _plugin.initialize(settings: settings);
+    await _plugin.initialize(settings);
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     for (final sound in AdhanSound.options) {
       await android?.createNotificationChannel(AndroidNotificationChannel(
@@ -113,11 +113,11 @@ class AdhanNotificationService {
         final dateKey = (date.year % 100) * 10000 + date.month * 100 + date.day;
         final id = dateKey * 10 + prayerIndex;
         await _plugin.zonedSchedule(
-          id: id,
-          title: 'حان وقت صلاة ${prayer.name}',
-          body: 'طريق الهدى — ${location.city}',
-          scheduledDate: scheduled,
-          notificationDetails: NotificationDetails(
+          id,
+          'حان وقت صلاة ${prayer.name}',
+          'طريق الهدى — ${location.city}',
+          scheduled,
+          NotificationDetails(
             android: AndroidNotificationDetails(
               'adhan_${sound.id}',
               'الأذان — ${sound.name}',
@@ -129,6 +129,8 @@ class AdhanNotificationService {
             ),
           ),
           androidScheduleMode: mode,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
         );
       }
     }
