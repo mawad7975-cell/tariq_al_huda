@@ -3,7 +3,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/services/adhan_notification_service.dart';
-import 'core/services/drive_ui_loader.dart';
+import 'core/services/reminder_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/azkar/azkar_categories_screen.dart';
 import 'features/azkar/azkar_data.dart';
@@ -29,6 +29,7 @@ Future<void> _openFromNotification(String? payload) async {
 Future<void> _handleLaunch() async {
   try {
     await AdhanNotificationService.instance.initialize();
+    await ReminderService.migrate();
     final details = await FlutterLocalNotificationsPlugin().getNotificationAppLaunchDetails();
     if (details?.didNotificationLaunchApp ?? false) {
       await _openFromNotification(details!.notificationResponse?.payload);
@@ -52,7 +53,7 @@ class TariqAlHudaApp extends StatefulWidget {
 }
 
 class _TariqAlHudaAppState extends State<TariqAlHudaApp> {
-  UiManifest _manifest = const UiManifest(
+  final UiManifest _manifest = const UiManifest(
     appName: 'طريق الهدى',
     primaryColorHex: 0xFF1B5E20,
     menuItems: ['القرآن الكريم', 'الأذكار اليومية', 'المكتبة الإسلامية', 'مواقيت الصلاة', 'قبلة الصلاة', 'الإعدادات'],
@@ -63,9 +64,6 @@ class _TariqAlHudaAppState extends State<TariqAlHudaApp> {
   bool _isDark = true;
   int _currentIndex = 0;
   static const _navTabs = [0, 1, 2, 4, 5];
-  String _driveLink = '';
-  String? _syncMessage;
-  final _loader = const DriveUiLoader();
 
   @override
   void initState() {
@@ -85,22 +83,6 @@ class _TariqAlHudaAppState extends State<TariqAlHudaApp> {
     await prefs.setBool('dark_mode', value);
   }
 
-  Future<void> _syncFromDrive(String link) async {
-    // External UI sync is optional; the bundled manifest remains active on any failure.
-    try {
-      final loaded = await _loader.fetchManifest(link);
-      if (!mounted) return;
-      setState(() {
-        _driveLink = link.trim();
-        _manifest = loaded;
-        _syncMessage = 'تمت المزامنة بنجاح';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _syncMessage = 'تعذرت المزامنة الاختيارية؛ يستمر التطبيق بالإعدادات المحلية. ($e)');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final screens = [
@@ -111,11 +93,8 @@ class _TariqAlHudaAppState extends State<TariqAlHudaApp> {
       const PrayerTimesScreen(),
       const QiblaCompassScreen(),
       SettingsScreen(
-        initialDriveLink: _driveLink,
         isDark: _isDark,
         onToggleDark: _setDarkMode,
-        onSyncDrive: _syncFromDrive,
-        syncMessage: _syncMessage,
       ),
     ];
     return MaterialApp(
