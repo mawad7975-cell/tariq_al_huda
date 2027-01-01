@@ -120,12 +120,14 @@ class _QuranAudioPlayerBarState extends State<QuranAudioPlayerBar> {
             future: future,
             builder: (context, snapshot) {
               if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-              final list = snapshot.data!.where((r) => r.name.contains(query)).toList();
+              final list = snapshot.data!
+                  .where((r) => r.has(widget.surahNumber) && r.name.contains(query))
+                  .toList();
               return Column(children: [
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: TextField(
-                    decoration: InputDecoration(hintText: 'ابحث عن قارئ (${snapshot.data!.length} تلاوة)'),
+                    decoration: InputDecoration(hintText: 'ابحث عن قارئ لهذه السورة'),
                     onChanged: (v) => setSheet(() => query = v.trim()),
                   ),
                 ),
@@ -134,7 +136,6 @@ class _QuranAudioPlayerBarState extends State<QuranAudioPlayerBar> {
                     itemCount: list.length,
                     itemBuilder: (context, i) => ListTile(
                       title: Text(list[i].name),
-                      enabled: list[i].has(widget.surahNumber),
                       onTap: () => Navigator.pop(context, list[i]),
                     ),
                   ),

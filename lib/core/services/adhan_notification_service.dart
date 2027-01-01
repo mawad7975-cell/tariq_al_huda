@@ -6,18 +6,18 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'prayer_calculator.dart';
 
+part 'adhan_sounds.g.dart';
+
 class AdhanSound {
   final String id;
   final String name;
   final String resource;
 
-  const AdhanSound(this.id, this.name, this.resource);
+  final String credit;
 
-  static const options = <AdhanSound>[
-    AdhanSound('cc0_beautiful', 'أذان 1', 'adhan_cc0_beautiful'),
-    AdhanSound('cc_by_sa', 'أذان 2', 'adhan_cc_by_sa'),
-    AdhanSound('cc0_short', 'أذان 3 (قصير)', 'adhan_cc0_short'),
-  ];
+  const AdhanSound(this.id, this.name, this.resource, this.credit);
+
+  static const options = _adhanSounds;
 }
 
 class AdhanNotificationService {
@@ -42,8 +42,10 @@ class AdhanNotificationService {
     await _plugin.initialize(settings: settings);
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     for (final sound in AdhanSound.options) {
+      // Old channels keep their old sound forever, so remove them.
+      await android?.deleteNotificationChannel(channelId: 'adhan_${sound.id}');
       await android?.createNotificationChannel(AndroidNotificationChannel(
-        'adhan_${sound.id}',
+        'adhan2_${sound.id}',
         'الأذان — ${sound.name}',
         description: 'تنبيهات مواقيت الصلاة',
         importance: Importance.max,
@@ -80,7 +82,10 @@ class AdhanNotificationService {
   Future<void> scheduleTest() async {
     await requestAndroidPermissions();
     final id = await selectedSoundId();
-    final sound = AdhanSound.options.firstWhere((item) => item.id == id);
+    final sound = AdhanSound.options.firstWhere(
+      (item) => item.id == id,
+      orElse: () => AdhanSound.options.first,
+    );
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     final canExact = await android?.canScheduleExactNotifications() ?? false;
     await _plugin.zonedSchedule(
@@ -90,7 +95,7 @@ class AdhanNotificationService {
       scheduledDate: tz.TZDateTime.now(tz.local).add(const Duration(seconds: 10)),
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
-          'adhan_${sound.id}',
+          'adhan2_${sound.id}',
           'الأذان — ${sound.name}',
           importance: Importance.max,
           priority: Priority.max,
@@ -126,7 +131,7 @@ class AdhanNotificationService {
       for (var prayerIndex = 0; prayerIndex < entries.length; prayerIndex++) {
         final prayer = entries[prayerIndex];
         if (!schedulable.contains(prayer.id)) continue;
-        if (!(prefs.getBool('adhan_${prayer.id}') ?? true)) continue;
+        if (!(prefs.getBool('adhan2_${prayer.id}') ?? true)) continue;
         final scheduled = tz.TZDateTime.from(prayer.time, tz.local);
         if (!scheduled.isAfter(tz.TZDateTime.now(tz.local))) continue;
         final dateKey = (date.year % 100) * 10000 + date.month * 100 + date.day;
@@ -138,7 +143,7 @@ class AdhanNotificationService {
           scheduledDate: scheduled,
           notificationDetails: NotificationDetails(
             android: AndroidNotificationDetails(
-              'adhan_${sound.id}',
+              'adhan2_${sound.id}',
               'الأذان — ${sound.name}',
               channelDescription: 'تنبيهات مواقيت الصلاة',
               importance: Importance.max,

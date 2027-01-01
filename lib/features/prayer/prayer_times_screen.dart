@@ -278,7 +278,7 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
               const ListTile(
                 leading: Icon(Icons.volume_up_outlined),
                 title: Text('صوت الأذان'),
-                subtitle: Text('اضغط على الصوت لاختياره، وعلى ▶ لسماعه'),
+                subtitle: Text('كل صوت بعده دعاء الأذان. اضغط عليه لاختياره، وعلى ▶ لسماعه'),
               ),
               for (final sound in AdhanSound.options)
                 ListTile(
@@ -296,9 +296,12 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
                 icon: const Icon(Icons.notifications_active_outlined),
                 label: const Text('جرّب تنبيه الأذان بعد ١٠ ثواني'),
               ),
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: Text('التسجيلات من ويكيميديا كومنز: Adam-synagda (CC0)، Andrewler (CC BY-SA 4.0)، Aishatu98 (CC0).', style: TextStyle(fontSize: 11)),
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text(
+                  'التسجيلات: ${AdhanSound.options.map((s) => s.credit).where((c) => c.isNotEmpty).join('، ')}. دعاء الأذان: حمد الدريهم.',
+                  style: const TextStyle(fontSize: 11),
+                ),
               ),
             ]),
           ),

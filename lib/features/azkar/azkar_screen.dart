@@ -11,20 +11,22 @@ class AzkarScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('الأذكار والأدعية'),
           bottom: const TabBar(
             tabs: [
-              Tab(icon: Icon(Icons.menu_book), text: 'الأقسام والأدعية'),
+              Tab(icon: Icon(Icons.menu_book), text: 'الأذكار'),
+              Tab(icon: Icon(Icons.volunteer_activism), text: 'الأدعية'),
               Tab(icon: Icon(Icons.radio_button_checked), text: 'السبحة الإلكترونية'),
             ],
           ),
         ),
         body: const TabBarView(
           children: [
-            AzkarCategoriesScreen(),
+            AzkarCategoriesScreen(duas: false),
+            AzkarCategoriesScreen(duas: true),
             SebhaScreen(),
           ],
         ),

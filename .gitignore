@@ -19,3 +19,4 @@ coverage/
 
 # macOS
 .DS_Store
+.adhan_cache/

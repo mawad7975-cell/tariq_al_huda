@@ -5,6 +5,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'quran_audio_service.dart';
 import 'quran_reader_screen.dart';
 
+String surahName(int num) {
+  const names = [
+    "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال", "التوبة", "يونس",
+    "هود", "يوسف", "الرعد", "إبراهيم", "الحجر", "النحل", "الإسراء", "الكهف", "مريم", "طه",
+    "الأنبياء", "الحج", "المؤمنون", "النور", "الفرقان", "الشعراء", "النمل", "القصص", "العنكبوت", "الروم",
+    "لقمان", "السجدة", "الأحزاب", "سبأ", "فاطر", "يس", "الصافات", "ص", "الزمر", "غافر",
+    "فصلت", "الشورى", "الزخرف", "الدخان", "الجاثية", "الأحقاف", "محمد", "الفتح", "الحجرات", "ق",
+    "الذاريات", "الطور", "النجم", "القمر", "الرحمن", "الواقعة", "الحديد", "المجادلة", "الحشر", "الممتحنة",
+    "الصف", "الجمعة", "المنافقون", "التغابن", "الطلاق", "التحريم", "الملك", "القلم", "الحاقة", "المعارج",
+    "نوح", "الجن", "المزمل", "المدثر", "القيامة", "الإنسان", "المرسلات", "النبأ", "النازعات", "عبس",
+    "التكوير", "الانفطار", "المطففين", "الانشقاق", "البروج", "الطارق", "الأعلى", "الغاشية", "الفجر", "البلد",
+    "الشمس", "الليل", "الضحى", "الشرح", "التين", "العلق", "القدر", "البينة", "الزلزلة", "العاديات",
+    "القارعة", "التكاثر", "العصر", "الهمزة", "الفيل", "قريش", "الماعون", "الكوثر", "الكافرون", "النصر",
+    "المسد", "الإخلاص", "الفلق", "الناس"
+  ];
+  if (num >= 1 && num <= names.length) return names[num - 1];
+  return "سورة $num";
+}
+
 class QuranScreen extends StatefulWidget {
   final String sourceUrl;
   final VoidCallback? onOpenLibrary;
@@ -113,6 +132,11 @@ class _QuranScreenState extends State<QuranScreen> {
         title: const Text('حذف التنزيل؟'),
         content: Text('سيُحذف ملف سورة ${_getSurahName(number)} من الجهاز.'),
         actions: [
+          IconButton(
+            tooltip: 'تحميل المصحف كاملاً',
+            icon: const Icon(Icons.download_for_offline),
+            onPressed: _downloadAll,
+          ),
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
         ],
@@ -123,24 +147,62 @@ class _QuranScreenState extends State<QuranScreen> {
     if (mounted) setState(() => _downloadedSurahs.remove(number));
   }
 
-  String _getSurahName(int num) {
-    const names = [
-      "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال", "التوبة", "يونس",
-      "هود", "يوسف", "الرعد", "إبراهيم", "الحجر", "النحل", "الإسراء", "الكهف", "مريم", "طه",
-      "الأنبياء", "الحج", "المؤمنون", "النور", "الفرقان", "الشعراء", "النمل", "القصص", "العنكبوت", "الروم",
-      "لقمان", "السجدة", "الأحزاب", "سبأ", "فاطر", "يس", "الصافات", "ص", "الزمر", "غافر",
-      "فصلت", "الشورى", "الزخرف", "الدخان", "الجاثية", "الأحقاف", "محمد", "الفتح", "الحجرات", "ق",
-      "الذاريات", "الطور", "النجم", "القمر", "الرحمن", "الواقعة", "الحديد", "المجادلة", "الحشر", "الممتحنة",
-      "الصف", "الجمعة", "المنافقون", "التغابن", "الطلاق", "التحريم", "الملك", "القلم", "الحاقة", "المعارج",
-      "نوح", "الجن", "المزمل", "المدثر", "القيامة", "الإنسان", "المرسلات", "النبأ", "النازعات", "عبس",
-      "التكوير", "الانفطار", "المطففين", "الانشقاق", "البروج", "الطارق", "الأعلى", "الغاشية", "الفجر", "البلد",
-      "الشمس", "الليل", "الضحى", "الشرح", "التين", "العلق", "القدر", "البينة", "الزلزلة", "العاديات",
-      "القارعة", "التكاثر", "العصر", "الهمزة", "الفيل", "قريش", "الماعون", "الكوثر", "الكافرون", "النصر",
-      "المسد", "الإخلاص", "الفلق", "الناس"
-    ];
-    if (num >= 1 && num <= names.length) return names[num - 1];
-    return "سورة $num";
+  Future<void> _downloadAll() async {
+    await _audioService.loadSelected();
+    final reciter = _audioService.selected;
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تحميل المصحف كاملاً'),
+        content: Text('بصوت ${reciter.name}.\nالحجم كبير (قد يتجاوز 1 جيجا)، فاستخدم الواي فاي واترك التطبيق مفتوحاً. السور المحمّلة لا تُحمّل مرة أخرى.\nلتغيير القارئ افتح أي سورة واختره.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تحميل')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    var cancelled = false;
+    var failed = 0;
+    final done = ValueNotifier<int>(0);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('جارٍ تحميل المصحف'),
+          content: ValueListenableBuilder<int>(
+            valueListenable: done,
+            builder: (context, value, _) => Column(mainAxisSize: MainAxisSize.min, children: [
+              LinearProgressIndicator(value: value / 114),
+              Text('$value من 114 سورة'),
+            ]),
+          ),
+          actions: [TextButton(onPressed: () => cancelled = true, child: const Text('إيقاف بعد السورة الحالية'))],
+        ),
+      ),
+    );
+    for (var number = 1; number <= 114 && !cancelled && mounted; number++) {
+      try {
+        if (reciter.has(number) && !await _audioService.isDownloaded(number)) {
+          await _audioService.downloadSurah(number);
+        }
+      } catch (_) {
+        failed++;
+      }
+      done.value = number;
+    }
+    navigator.pop();
+    await _refreshDownloadedSurahs();
+    if (mounted && failed > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تحميل $failed سورة، اضغط تحميل مرة أخرى لإكمالها.')));
+    }
   }
+
+  String _getSurahName(int num) => surahName(num);
 
   @override
   Widget build(BuildContext context) {
