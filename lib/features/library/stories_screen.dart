@@ -5,6 +5,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class StoriesScreen extends StatefulWidget {
   const StoriesScreen({super.key});
@@ -13,7 +14,7 @@ class StoriesScreen extends StatefulWidget {
   State<StoriesScreen> createState() => _StoriesScreenState();
 }
 
-class _StoriesScreenState extends State<StoriesScreen> {
+class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserver {
   // Only reviewed archive.org items belong here; never search the archive freely.
   static const _item = 'prophets_stories_Nabel-ElAwadde';
   final AudioPlayer _player = AudioPlayer();
@@ -22,10 +23,55 @@ class _StoriesScreenState extends State<StoriesScreen> {
   bool _playing = false;
   String? _loading;
   double? _progress;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  int _savedSecond = 0;
+
+  Future<void> _save() async {
+    final name = _current;
+    if (name == null || _position == Duration.zero) return;
+    final position = _position, duration = _duration;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('story_pos_$name', position.inMilliseconds);
+    await prefs.setInt('story_dur_$name', duration.inMilliseconds);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _save();
+
+  /// Returns where to start, or null if the dialog was dismissed.
+  Future<Duration?> _startPosition(String name) async {
+    final prefs = await SharedPreferences.getInstance();
+    final position = prefs.getInt('story_pos_$name') ?? 0;
+    final duration = prefs.getInt('story_dur_$name') ?? 0;
+    if (!mounted) return null;
+    if (position < 5000 || (duration > 0 && position >= duration * 0.95)) return Duration.zero;
+    final saved = Duration(milliseconds: position);
+    final label = '${saved.inMinutes}:${(saved.inSeconds % 60).toString().padLeft(2, '0')}';
+    return showDialog<Duration>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('متابعة الاستماع'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, Duration.zero), child: const Text('من البداية')),
+          FilledButton(onPressed: () => Navigator.pop(context, saved), child: Text('متابعة من $label')),
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _player.onDurationChanged.listen((d) => _duration = d);
+    _player.onPositionChanged.listen((p) {
+      _position = p;
+      if ((p.inSeconds - _savedSecond).abs() >= 5) {
+        _savedSecond = p.inSeconds;
+        _save();
+      }
+    });
     _player.onPlayerStateChanged.listen((state) {
       if (mounted) setState(() => _playing = state == PlayerState.playing);
     });
@@ -33,6 +79,8 @@ class _StoriesScreenState extends State<StoriesScreen> {
 
   @override
   void dispose() {
+    _save();
+    WidgetsBinding.instance.removeObserver(this);
     _player.dispose();
     super.dispose();
   }
@@ -83,9 +131,11 @@ class _StoriesScreenState extends State<StoriesScreen> {
     try {
       if (_current == name && _playing) {
         await _player.pause();
+        await _save();
       } else if (_current == name) {
         await _player.resume();
       } else {
+        await _save();
         await _player.stop();
         setState(() {
           _loading = name;
@@ -93,8 +143,12 @@ class _StoriesScreenState extends State<StoriesScreen> {
         });
         final file = await _localFile(name);
         if (!mounted) return;
+        final start = await _startPosition(name);
+        if (start == null) return;
+        _position = start;
+        _duration = Duration.zero;
         setState(() => _current = name);
-        await _player.play(DeviceFileSource(file.path));
+        await _player.play(DeviceFileSource(file.path), position: start);
       }
     } catch (error) {
       if (mounted) {

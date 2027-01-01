@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:sensors_plus/sensors_plus.dart';
@@ -24,6 +25,22 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
   double? _heading;
   bool? _sensorAvailable;
   bool _unstable = false;
+  StreamSubscription<AccelerometerEvent>? _accelerometerSubscription;
+  List<double> _gravity = [0, 0, 9.8];
+  double _declination = 0;
+  bool _interference = false;
+
+  Future<void> _loadDeclination() async {
+    try {
+      final value = await const MethodChannel('tariq/compass').invokeMethod<double>(
+        'declination',
+        {'lat': _location.latitude, 'lng': _location.longitude},
+      );
+      if (mounted && value != null) setState(() => _declination = value);
+    } catch (_) {
+      // Keep the magnetic heading if the platform cannot provide it.
+    }
+  }
 
   @override
   void initState() {
@@ -42,14 +59,33 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
         longitude: prefs.getDouble('prayer_longitude') ?? _cairo.longitude,
       );
     });
+    await _loadDeclination();
   }
 
   void _startCompass() {
+    _accelerometerSubscription = accelerometerEventStream().listen((e) {
+      // Low-pass filter, so hand shake does not move the needle.
+      _gravity = [
+        _gravity[0] * 0.8 + e.x * 0.2,
+        _gravity[1] * 0.8 + e.y * 0.2,
+        _gravity[2] * 0.8 + e.z * 0.2,
+      ];
+    }, onError: (_) {});
     try {
       _magnetometerSubscription = magnetometerEventStream().listen((event) {
-        // A flat-phone magnetic heading estimate. The geographic bearing remains available
-        // when the device has no magnetometer or readings are disturbed.
-        final raw = (math.atan2(-event.x, event.y) * 180 / math.pi + 360) % 360;
+        // Tilt-compensated heading: east = field x gravity, north = gravity x east.
+        final g = _gravity;
+        final ex = event.y * g[2] - event.z * g[1];
+        final ey = event.z * g[0] - event.x * g[2];
+        final ez = event.x * g[1] - event.y * g[0];
+        final eastNorm = math.sqrt(ex * ex + ey * ey + ez * ez);
+        final gNorm = math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+        if (eastNorm < 0.1 || gNorm < 0.1) return;
+        final northY = (g[2] * ex - g[0] * ez) / (gNorm * eastNorm);
+        final raw = (math.atan2(ey / eastNorm, northY) * 180 / math.pi + 360) % 360;
+        // Earth's field is about 25-65 microtesla; anything else is interference.
+        final strength = math.sqrt(event.x * event.x + event.y * event.y + event.z * event.z);
+        _interference = strength < 25 || strength > 65;
         _samples.add(raw);
         if (_samples.length > 8) _samples.removeAt(0);
         final unstable = _samples.any((sample) => _angleDifference(sample, raw) > 25);
@@ -96,6 +132,7 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
       await prefs.setDouble('prayer_latitude', position.latitude);
       await prefs.setDouble('prayer_longitude', position.longitude);
       if (mounted) setState(() => _location = PrayerLocation(city: label, latitude: position.latitude, longitude: position.longitude));
+      await _loadDeclination();
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تحديد الموقع الحالي. يمكنك ضبط المدينة من شاشة المواقيت.')));
     }
@@ -104,6 +141,7 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
   @override
   void dispose() {
     _magnetometerSubscription?.cancel();
+    _accelerometerSubscription?.cancel();
     super.dispose();
   }
 
@@ -111,9 +149,13 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
   Widget build(BuildContext context) {
     final bearing = PrayerCalculator.qiblaBearing(_location.latitude, _location.longitude);
     final distance = Geolocator.distanceBetween(_location.latitude, _location.longitude, 21.422487, 39.826206) / 1000;
-    final relative = _heading == null ? bearing : (bearing - _heading! + 360) % 360;
+    final trueHeading = _heading == null ? null : (_heading! + _declination + 360) % 360;
+    final relative = trueHeading == null ? bearing : (bearing - trueHeading + 360) % 360;
+    final facing = trueHeading != null && !_interference && _angleDifference(bearing, trueHeading) <= 3;
     final status = _sensorAvailable == false
         ? 'لا يوجد حساس مغناطيسي؛ استخدم الدرجة الجغرافية من الشمال أدناه.'
+        : _interference
+            ? 'تداخل مغناطيسي: أبعد الجراب المغناطيسي والمعادن ثم حرّك الهاتف على شكل رقم 8.'
         : _unstable
             ? 'القراءة غير مستقرة؛ أبعد الهاتف عن المعادن والمغناطيس وأعد المعايرة.'
             : _heading == null
@@ -151,7 +193,7 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
                   ]),
                 ),
                 const SizedBox(height: 12),
-                Text(status, textAlign: TextAlign.center),
+                Text(facing ? '✓ أنت تواجه القبلة' : status, textAlign: TextAlign.center),
                 const SizedBox(height: 14),
                 Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                   _DirectionValue(label: 'اتجاه القبلة من الشمال', value: '${bearing.toStringAsFixed(1)}°'),
@@ -159,7 +201,7 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
                 ]),
                 if (_heading != null) ...[
                   const SizedBox(height: 10),
-                  Text('قراءة البوصلة من الشمال: ${_heading!.toStringAsFixed(1)}°'),
+                  Text('اتجاه هاتفك من الشمال الحقيقي: ${trueHeading!.toStringAsFixed(1)}°'),
                 ],
               ]),
             ),

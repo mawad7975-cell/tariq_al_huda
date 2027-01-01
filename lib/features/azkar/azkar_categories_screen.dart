@@ -1,3 +1,4 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
@@ -62,7 +63,8 @@ class _AzkarCategoriesScreenState extends State<AzkarCategoriesScreen> {
 
 class AzkarDetailScreen extends StatefulWidget {
   final AzkarCategory category;
-  const AzkarDetailScreen({super.key, required this.category});
+  final bool autoPlay;
+  const AzkarDetailScreen({super.key, required this.category, this.autoPlay = false});
 
   @override
   State<AzkarDetailScreen> createState() => _AzkarDetailScreenState();
@@ -72,6 +74,23 @@ class _AzkarDetailScreenState extends State<AzkarDetailScreen> {
   final FlutterTts _tts = FlutterTts();
   int? _speakingIndex;
   String? _ttsError;
+  final AudioPlayer _player = AudioPlayer();
+  bool _playingRecording = false;
+
+  Future<void> _toggleRecording() async {
+    try {
+      if (_playingRecording) {
+        await _player.pause();
+      } else if (_player.state == PlayerState.paused) {
+        await _player.resume();
+      } else {
+        await _tts.stop();
+        await _player.play(UrlSource('https://raw.githubusercontent.com/rn0x/Adhkar-json/main${widget.category.audio}'));
+      }
+    } catch (_) {
+      if (mounted) setState(() => _ttsError = 'تعذر تشغيل التسجيل. تأكد من الإنترنت.');
+    }
+  }
 
   @override
   void initState() {
@@ -94,6 +113,10 @@ class _AzkarDetailScreenState extends State<AzkarDetailScreen> {
       }
     });
     _configureArabicVoice();
+    _player.onPlayerStateChanged.listen((state) {
+      if (mounted) setState(() => _playingRecording = state == PlayerState.playing);
+    });
+    if (widget.autoPlay && widget.category.audio != null) _toggleRecording();
   }
 
   Future<void> _configureArabicVoice() async {
@@ -135,6 +158,7 @@ class _AzkarDetailScreenState extends State<AzkarDetailScreen> {
   @override
   void dispose() {
     _tts.stop();
+    _player.dispose();
     super.dispose();
   }
 
@@ -144,6 +168,12 @@ class _AzkarDetailScreenState extends State<AzkarDetailScreen> {
         body: ListView(
           padding: const EdgeInsets.all(12),
           children: [
+            if (widget.category.audio != null)
+              FilledButton.icon(
+                onPressed: _toggleRecording,
+                icon: Icon(_playingRecording ? Icons.pause : Icons.play_arrow),
+                label: Text(_playingRecording ? 'إيقاف مؤقت' : 'تشغيل القسم كاملاً بصوت مسجّل'),
+              ),
             const Padding(
               padding: EdgeInsets.all(8),
               child: Text('اضغط زر الصوت للاستماع؛ يعتمد النطق على محرك الصوت العربي المثبّت في الجهاز.'),

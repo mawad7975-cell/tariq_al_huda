@@ -27,6 +27,9 @@ class AdhanNotificationService {
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
 
+  /// Set by main() to react when the user taps a notification.
+  static void Function(String? payload)? onTap;
+
   Future<void> initialize() async {
     if (_initialized) return;
     tzdata.initializeTimeZones();
@@ -39,7 +42,10 @@ class AdhanNotificationService {
     const settings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     );
-    await _plugin.initialize(settings: settings);
+    await _plugin.initialize(
+      settings: settings,
+      onDidReceiveNotificationResponse: (response) => onTap?.call(response.payload),
+    );
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     for (final sound in AdhanSound.options) {
       // Old channels keep their old sound forever, so remove them.
@@ -122,7 +128,10 @@ class AdhanNotificationService {
         ? AndroidScheduleMode.exactAllowWhileIdle
         : AndroidScheduleMode.inexactAllowWhileIdle;
 
-    await _plugin.cancelAll();
+    // Cancel only adhan alarms (date-based ids); reminders use other ranges.
+    for (final pending in await _plugin.pendingNotificationRequests()) {
+      if (pending.id >= 1000000 && pending.id < 10000000) await _plugin.cancel(id: pending.id);
+    }
     final now = DateTime.now();
     const schedulable = {'fajr', 'dhuhr', 'asr', 'maghrib', 'isha'};
     for (var dayOffset = 0; dayOffset < 35; dayOffset++) {

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/services/adhan_notification_service.dart';
 import 'core/services/drive_ui_loader.dart';
 import 'core/theme/app_theme.dart';
+import 'features/azkar/azkar_categories_screen.dart';
+import 'features/azkar/azkar_data.dart';
 import 'features/azkar/azkar_screen.dart';
 import 'features/home/home_menu_screen.dart';
 import 'features/library/library_screen.dart';
@@ -12,9 +16,33 @@ import 'features/quran/quran_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'models/ui_manifest.dart';
 
+final navigatorKey = GlobalKey<NavigatorState>();
+
+Future<void> _openFromNotification(String? payload) async {
+  if (payload != 'azkar') return;
+  final category = (await loadAzkar()).firstWhere((c) => c.title.contains('الصباح'));
+  navigatorKey.currentState?.push(
+    MaterialPageRoute<void>(builder: (_) => AzkarDetailScreen(category: category, autoPlay: true)),
+  );
+}
+
+Future<void> _handleLaunch() async {
+  try {
+    await AdhanNotificationService.instance.initialize();
+    final details = await FlutterLocalNotificationsPlugin().getNotificationAppLaunchDetails();
+    if (details?.didNotificationLaunchApp ?? false) {
+      await _openFromNotification(details!.notificationResponse?.payload);
+    }
+  } catch (_) {
+    // Notifications are unavailable (for example in widget tests).
+  }
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  AdhanNotificationService.onTap = _openFromNotification;
   runApp(const TariqAlHudaApp());
+  _handleLaunch();
 }
 
 class TariqAlHudaApp extends StatefulWidget {
@@ -91,6 +119,7 @@ class _TariqAlHudaAppState extends State<TariqAlHudaApp> {
       ),
     ];
     return MaterialApp(
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'طريق الهدى',
       theme: AppTheme.buildTheme(primaryColorHex: _manifest.primaryColorHex, isDark: _isDark),
