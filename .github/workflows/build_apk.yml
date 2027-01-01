@@ -31,6 +31,11 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           python3 tool/build_adhan.py
 
+      - name: Copy rights image
+        run: |
+          src="أصول_العمل_محفوظة_الحقوق/Gemini_Generated.png"
+          if [ -f "$src" ]; then cp "$src" assets/rights/rights.png; else echo "::warning::rights image not found"; fi
+
       - name: Install dependencies
         run: flutter pub get
 

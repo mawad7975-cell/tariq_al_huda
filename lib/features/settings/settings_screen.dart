@@ -70,9 +70,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.verified_user_outlined),
+            title: const Text('أصول العمل محفوظة الحقوق'),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const _RightsScreen()),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
         if (widget.syncMessage != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(widget.syncMessage!)),
 // تم إزالة قسم المزامنة المتقدمة
       ],
     );
   }
+}
+
+class _RightsScreen extends StatelessWidget {
+  const _RightsScreen();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('أصول العمل محفوظة الحقوق')),
+        // Pinch to zoom.
+        body: InteractiveViewer(
+          maxScale: 5,
+          child: Center(
+            child: Image.asset(
+              'assets/rights/rights.png',
+              errorBuilder: (_, __, ___) => const Text('الصورة غير موجودة في هذه النسخة'),
+            ),
+          ),
+        ),
+      );
 }
