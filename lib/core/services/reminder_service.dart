@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -22,52 +23,41 @@ class ReminderService {
         : AndroidScheduleMode.inexactAllowWhileIdle;
   }
 
-  // A channel keeps its first sound forever: use a new channel id to change it.
-  static NotificationDetails _details(String channel, String name, String sound) => NotificationDetails(
-        android: AndroidNotificationDetails(
-          channel,
-          name,
-          importance: Importance.high,
-          priority: Priority.high,
-          playSound: true,
-          sound: RawResourceAndroidNotificationSound(sound),
-        ),
-      );
+  static const _details = NotificationDetails(
+    android: AndroidNotificationDetails('reminders', 'التذكيرات', importance: Importance.high, priority: Priority.high),
+  );
 
-  static final _salawatDetails = _details('salawat_v2', 'الصلاة على النبي', 'reminder_salawat');
-  static final _azkarDetails = _details('azkar_v2', 'أذكار الصباح والمساء', 'reminder_azkar');
-
-  /// Moves reminders saved by older versions to the new sound channels (once).
-  static Future<void> migrate() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('reminder_sound_v2') ?? false) return;
-    await AdhanNotificationService.instance.initialize();
-    final salawat = prefs.getInt('salawat_minutes') ?? 0;
-    if (salawat > 0) await _scheduleSalawat(salawat);
-    for (final id in [morningId, eveningId]) {
-      final time = prefs.getInt('azkar_time_$id');
-      if (time != null) await _scheduleAzkar(id, time);
-    }
-    await prefs.setBool('reminder_sound_v2', true);
-  }
+  static const _salawatDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'salawat_voice',
+      'الصلاة على النبي',
+      importance: Importance.high,
+      priority: Priority.high,
+      sound: RawResourceAndroidNotificationSound('salli_ala_muhammad'),
+    ),
+  );
 
   /// [minutes] of 0 turns the reminder off.
   static Future<void> setSalawat(int minutes) async {
     await _prepare();
     await (await SharedPreferences.getInstance()).setInt('salawat_minutes', minutes);
     await _plugin.cancel(id: salawatId);
-    if (minutes > 0) await _scheduleSalawat(minutes);
-  }
-
-  static Future<void> _scheduleSalawat(int minutes) async {
-    await _plugin.periodicallyShowWithDuration(
-      id: salawatId,
-      title: 'صلِّ على النبي ﷺ',
-      body: 'اللهم صلِّ وسلم على نبينا محمد',
-      repeatDurationInterval: Duration(minutes: minutes),
-      notificationDetails: _salawatDetails,
-      androidScheduleMode: await _mode(),
-    );
+    if (minutes <= 0) return;
+    final mode = await _mode();
+    Future<void> show(NotificationDetails details) => _plugin.periodicallyShowWithDuration(
+          id: salawatId,
+          title: 'صلِّ على النبي ﷺ',
+          body: 'اللهم صلِّ وسلم على نبينا محمد',
+          repeatDurationInterval: Duration(minutes: minutes),
+          notificationDetails: details,
+          androidScheduleMode: mode,
+        );
+    try {
+      await show(_salawatDetails);
+    } on PlatformException {
+      // Built without the recording: use the default sound.
+      await show(_details);
+    }
   }
 
   /// Daily at [minuteOfDay]; null turns it off.
@@ -80,10 +70,6 @@ class ReminderService {
       return;
     }
     await prefs.setInt('azkar_time_$id', minuteOfDay);
-    await _scheduleAzkar(id, minuteOfDay);
-  }
-
-  static Future<void> _scheduleAzkar(int id, int minuteOfDay) async {
     final now = tz.TZDateTime.now(tz.local);
     var at = tz.TZDateTime(tz.local, now.year, now.month, now.day, minuteOfDay ~/ 60, minuteOfDay % 60);
     if (!at.isAfter(now)) at = at.add(const Duration(days: 1));
@@ -92,7 +78,7 @@ class ReminderService {
       title: id == morningId ? 'أذكار الصباح' : 'أذكار المساء',
       body: 'اضغط للاستماع',
       scheduledDate: at,
-      notificationDetails: _azkarDetails,
+      notificationDetails: _details,
       androidScheduleMode: await _mode(),
       matchDateTimeComponents: DateTimeComponents.time,
       payload: 'azkar',

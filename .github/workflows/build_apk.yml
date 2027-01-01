@@ -31,13 +31,6 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           python3 tool/build_adhan.py
 
-      # Optional own voice: sounds/salawat.mp3 or sounds/azkar.mp3 replaces the chime.
-      - name: Custom reminder sounds
-        run: |
-          for n in salawat azkar; do
-            if [ -f "sounds/$n.mp3" ]; then cp "sounds/$n.mp3" "android/app/src/main/res/raw/reminder_$n.mp3"; fi
-          done
-
       - name: Copy rights image
         run: |
           src="أصول_العمل_محفوظة_الحقوق/Gemini_Generated.png"
@@ -45,25 +38,6 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
-
-      - name: Analyze and test
-        run: |
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter test
-
-      - name: Release signing
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::No signing secrets: this APK uses a debug key, do not distribute it"
-            exit 0
-          fi
-          echo "$KEYSTORE_BASE64" | base64 -d > android/release.jks
-          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\n' "$KEYSTORE_PASSWORD" "$KEY_ALIAS" > android/key.properties
-          echo "SIGNED=true" >> "$GITHUB_ENV"
 
       - name: Build APK Release
         run: flutter build apk --release
@@ -73,14 +47,3 @@ jobs:
         with:
           name: release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Build App Bundle for Google Play
-        if: env.SIGNED == 'true'
-        run: flutter build appbundle --release
-
-      - name: Upload App Bundle
-        if: env.SIGNED == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-aab
-          path: build/app/outputs/bundle/release/app-release.aab

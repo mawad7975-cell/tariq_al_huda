@@ -2,7 +2,6 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-import '../../core/services/audio_cache.dart';
 import 'azkar_data.dart';
 
 class AzkarCategoriesScreen extends StatefulWidget {
@@ -18,18 +17,16 @@ class _AzkarCategoriesScreenState extends State<AzkarCategoriesScreen> {
   late final Future<List<AzkarCategory>> _future = loadAzkar();
   String _query = '';
 
+  static bool _isDua(String title) => RegExp('دعاء|الدعاء|أدعية|الاستغفار').hasMatch(title);
+
   @override
   Widget build(BuildContext context) => FutureBuilder<List<AzkarCategory>>(
         future: _future,
         builder: (context, snapshot) {
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final list = snapshot.data!
-              .where((c) => c.isDua == widget.duas && c.title.contains(_query))
+              .where((c) => _isDua(c.title) == widget.duas && c.title.contains(_query))
               .toList();
-          final groups = <String, List<AzkarCategory>>{};
-          for (final c in list) {
-            groups.putIfAbsent(c.group, () => []).add(c);
-          }
           return Column(children: [
             Padding(
               padding: const EdgeInsets.all(8),
@@ -39,33 +36,24 @@ class _AzkarCategoriesScreenState extends State<AzkarCategoriesScreen> {
               ),
             ),
             Expanded(
-              child: ListView(
+              child: ListView.builder(
                 padding: const EdgeInsets.all(8),
-                children: [
-                  for (final group in groups.entries)
-                    Card(
-                      clipBehavior: Clip.antiAlias,
-                      child: ExpansionTile(
-                        key: ValueKey('${group.key}-${_query.isNotEmpty}'),
-                        initiallyExpanded: _query.isNotEmpty,
-                        leading: const Icon(Icons.auto_awesome),
-                        title: Text(group.key),
-                        subtitle: Text('${group.value.length} قسم'),
-                        children: [
-                          for (final category in group.value)
-                            ListTile(
-                              title: Text(category.title),
-                              subtitle: Text('عدد الأذكار: ${category.items.length}'),
-                              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute<void>(builder: (_) => AzkarDetailScreen(category: category)),
-                              ),
-                            ),
-                        ],
+                itemCount: list.length,
+                itemBuilder: (context, index) {
+                  final category = list[index];
+                  return Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.auto_awesome),
+                      title: Text(category.title),
+                      subtitle: Text('عدد الأذكار: ${category.items.length}'),
+                      trailing: const Icon(Icons.arrow_forward_ios),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(builder: (_) => AzkarDetailScreen(category: category)),
                       ),
                     ),
-                ],
+                  );
+                },
               ),
             ),
           ]);
@@ -97,14 +85,7 @@ class _AzkarDetailScreenState extends State<AzkarDetailScreen> {
         await _player.resume();
       } else {
         await _tts.stop();
-        final audio = widget.category.audio!;
-        final file = await DownloadCache.fetch(
-          Uri.parse('https://raw.githubusercontent.com/rn0x/Adhkar-json/main$audio'),
-          'azkar',
-          audio.split('/').last,
-        );
-        if (!mounted) return;
-        await _player.play(DeviceFileSource(file.path));
+        await _player.play(UrlSource('https://raw.githubusercontent.com/rn0x/Adhkar-json/main${widget.category.audio}'));
       }
     } catch (_) {
       if (mounted) setState(() => _ttsError = 'تعذر تشغيل التسجيل. تأكد من الإنترنت.');

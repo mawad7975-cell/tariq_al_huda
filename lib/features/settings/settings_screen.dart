@@ -1,11 +1,48 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
+  final String initialDriveLink;
   final bool isDark;
   final ValueChanged<bool> onToggleDark;
+  final Future<void> Function(String link) onSyncDrive;
+  final String? syncMessage;
 
-  const SettingsScreen({super.key, required this.isDark, required this.onToggleDark});
+  const SettingsScreen({
+    super.key,
+    required this.initialDriveLink,
+    required this.isDark,
+    required this.onToggleDark,
+    required this.onSyncDrive,
+    this.syncMessage,
+  });
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialDriveLink);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialDriveLink != widget.initialDriveLink && _controller.text != widget.initialDriveLink) {
+      _controller.text = widget.initialDriveLink;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,8 +56,8 @@ class SettingsScreen extends StatelessWidget {
             secondary: const Icon(Icons.dark_mode_outlined),
             title: const Text('الوضع الليلي'),
             subtitle: const Text('تبديل مظهر التطبيق'),
-            value: isDark,
-            onChanged: onToggleDark,
+            value: widget.isDark,
+            onChanged: widget.onToggleDark,
           ),
         ),
         const SizedBox(height: 8),
@@ -43,6 +80,9 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        if (widget.syncMessage != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(widget.syncMessage!)),
+// تم إزالة قسم المزامنة المتقدمة
       ],
     );
   }
