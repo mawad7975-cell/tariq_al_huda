@@ -4,8 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 /// Download once, then play from disk without internet.
-class AudioCache {
-  const AudioCache._();
+class DownloadCache {
+  const DownloadCache._();
 
   static Future<File> file(String folder, String name) async {
     final root = await getApplicationDocumentsDirectory();

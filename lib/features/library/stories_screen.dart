@@ -129,7 +129,7 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
   }
 
   Future<File> _localFile(String name) async {
-    final file = await AudioCache.fetch(
+    final file = await DownloadCache.fetch(
       Uri.https('archive.org', '/download/$_item/$name'),
       'stories',
       _base(name),
@@ -146,7 +146,7 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
       await _player.stop();
       _current = null;
     }
-    final file = await AudioCache.file('stories', _base(name));
+    final file = await DownloadCache.file('stories', _base(name));
     if (await file.exists()) await file.delete();
     if (mounted) setState(() => _downloaded.remove(_base(name)));
   }

@@ -98,7 +98,7 @@ class _AzkarDetailScreenState extends State<AzkarDetailScreen> {
       } else {
         await _tts.stop();
         final audio = widget.category.audio!;
-        final file = await AudioCache.fetch(
+        final file = await DownloadCache.fetch(
           Uri.parse('https://raw.githubusercontent.com/rn0x/Adhkar-json/main$audio'),
           'azkar',
           audio.split('/').last,
