@@ -246,6 +246,17 @@ class _QuranScreenState extends State<QuranScreen> {
       body: Column(
         children: [
           Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _isLoading ? null : _downloadAll,
+                icon: const Icon(Icons.download_for_offline),
+                label: const Text('تحميل القرآن كله مرة واحدة'),
+              ),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [

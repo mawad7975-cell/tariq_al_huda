@@ -21,9 +21,10 @@ SOUNDS = [
     ('cc_by_sa', 'أذان 2', 'adhan_cc_by_sa.mp3', 0, None, 'Andrewler (CC BY-SA 4.0)'),
     ('cc0_short', 'أذان 3 (قصير)', 'adhan_cc0_short.mp3', 0, None, 'Aishatu98 (CC0)'),
 ]
-for f in sorted((SRC / 'extra').glob('*.mp3')):
+# The owner's own recordings: mp3/ in the project root, or adhan_sources/extra/.
+for f in sorted([*(ROOT / 'mp3').glob('*.mp3'), *(SRC / 'extra').glob('*.mp3')]):
     key = 'extra_' + hashlib.md5(f.name.encode()).hexdigest()[:8]
-    SOUNDS.append((key, f.stem, f'extra/{f.name}', 0, None, ''))
+    SOUNDS.append((key, f.stem, str(f), 0, None, ''))
 
 
 def fetch(source):

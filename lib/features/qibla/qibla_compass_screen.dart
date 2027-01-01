@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -49,7 +49,7 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen> {
       _magnetometerSubscription = magnetometerEventStream().listen((event) {
         // A flat-phone magnetic heading estimate. The geographic bearing remains available
         // when the device has no magnetometer or readings are disturbed.
-        final raw = (math.atan2(event.y, event.x) * 180 / math.pi + 360) % 360;
+        final raw = (math.atan2(-event.x, event.y) * 180 / math.pi + 360) % 360;
         _samples.add(raw);
         if (_samples.length > 8) _samples.removeAt(0);
         final unstable = _samples.any((sample) => _angleDifference(sample, raw) > 25);
