@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/services/audio_cache.dart';
+
 class StoriesScreen extends StatefulWidget {
   const StoriesScreen({super.key});
 
@@ -22,6 +24,7 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
   String? _current;
   bool _playing = false;
   String? _loading;
+  Set<String> _downloaded = {};
   double? _progress;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
@@ -85,45 +88,67 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
     super.dispose();
   }
 
-  Future<List<String>> _load() async {
-    final response = await http.get(Uri.https('archive.org', '/metadata/$_item')).timeout(const Duration(seconds: 30));
-    if (response.statusCode != 200) throw StateError('${response.statusCode}');
-    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    return [
-      for (final f in data['files'] as List)
-        if ((f['name'] as String).toLowerCase().endsWith('.mp3')) f['name'] as String,
-    ];
+  static String _base(String name) => name.split('/').last;
+
+  Future<Directory> _folder() async {
+    final root = await getApplicationDocumentsDirectory();
+    return Directory('${root.path}/stories');
   }
 
-  /// Streaming these long files times out, so download once and play from disk.
-  Future<File> _localFile(String name) async {
-    final root = await getApplicationDocumentsDirectory();
-    final file = File('${root.path}/stories/${name.split('/').last}');
-    if (await file.exists()) return file;
-    await file.parent.create(recursive: true);
-    final partial = File('${file.path}.part');
-    final client = http.Client();
+  Future<Set<String>> _downloadedNames() async {
+    final folder = await _folder();
+    if (!await folder.exists()) return {};
+    return {
+      await for (final f in folder.list())
+        if (f.path.endsWith('.mp3')) _base(f.path),
+    };
+  }
+
+  /// The episode list is saved, so the screen opens without internet.
+  Future<List<String>> _load() async {
+    _downloaded = await _downloadedNames();
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('stories_index');
+    if (saved != null && saved.isNotEmpty) return saved;
     try {
-      final response = await client
-          .send(http.Request('GET', Uri.https('archive.org', '/download/$_item/$name')))
-          .timeout(const Duration(seconds: 60));
-      if (response.statusCode != 200) throw StateError('خطأ من الخادم ${response.statusCode}');
-      final total = response.contentLength ?? 0;
-      var received = 0;
-      final sink = partial.openWrite();
-      try {
-        await for (final chunk in response.stream.timeout(const Duration(seconds: 60))) {
-          sink.add(chunk);
-          received += chunk.length;
-          if (mounted && total > 0) setState(() => _progress = received / total);
-        }
-      } finally {
-        await sink.close();
-      }
-      return partial.rename(file.path);
-    } finally {
-      client.close();
+      final response = await http.get(Uri.https('archive.org', '/metadata/$_item')).timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) throw StateError('${response.statusCode}');
+      final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      final names = [
+        for (final f in data['files'] as List)
+          if ((f['name'] as String).toLowerCase().endsWith('.mp3')) f['name'] as String,
+      ];
+      if (names.isEmpty) throw StateError('empty');
+      await prefs.setStringList('stories_index', names);
+      return names;
+    } catch (_) {
+      // Offline after an update: show whatever is already on the phone.
+      if (_downloaded.isNotEmpty) return _downloaded.toList()..sort();
+      rethrow;
     }
+  }
+
+  Future<File> _localFile(String name) async {
+    final file = await AudioCache.fetch(
+      Uri.https('archive.org', '/download/$_item/$name'),
+      'stories',
+      _base(name),
+      onProgress: (p) {
+        if (mounted) setState(() => _progress = p);
+      },
+    );
+    _downloaded.add(_base(name));
+    return file;
+  }
+
+  Future<void> _delete(String name) async {
+    if (_current == name) {
+      await _player.stop();
+      _current = null;
+    }
+    final file = await AudioCache.file('stories', _base(name));
+    if (await file.exists()) await file.delete();
+    if (mounted) setState(() => _downloaded.remove(_base(name)));
   }
 
   Future<void> _toggle(String name) async {
@@ -187,7 +212,14 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
                           LinearProgressIndicator(value: _progress),
                           Text(_progress == null ? 'جارٍ الاتصال…' : 'جارٍ التحميل ${(_progress! * 100).toInt()}%'),
                         ])
-                      : null,
+                      : Text(_downloaded.contains(_base(name)) ? 'محفوظة — تعمل بدون إنترنت' : 'تحتاج تحميل أول مرة'),
+                  trailing: _downloaded.contains(_base(name))
+                      ? IconButton(
+                          tooltip: 'حذف من الهاتف',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _delete(name),
+                        )
+                      : const Icon(Icons.download_outlined),
                   onTap: () => _toggle(name),
                 ),
             ]);

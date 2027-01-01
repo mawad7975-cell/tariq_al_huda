@@ -67,8 +67,12 @@ class AdhanNotificationService {
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     final notificationGranted = await android?.requestNotificationsPermission() ?? true;
     final exactGranted = await android?.requestExactAlarmsPermission() ?? false;
+    // Android 14+ needs a separate permission for the full screen adhan.
+    await android?.requestFullScreenIntentPermission();
     return notificationGranted && exactGranted;
   }
+
+  Future<void> stop(int id) => _plugin.cancel(id: id);
 
   Future<String> selectedSoundId() async {
     final prefs = await SharedPreferences.getInstance();
@@ -94,11 +98,13 @@ class AdhanNotificationService {
     );
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     final canExact = await android?.canScheduleExactNotifications() ?? false;
+    final at = tz.TZDateTime.now(tz.local).add(const Duration(seconds: 10));
     await _plugin.zonedSchedule(
       id: 999999999,
       title: 'تجربة الأذان',
       body: 'طريق الهدى',
-      scheduledDate: tz.TZDateTime.now(tz.local).add(const Duration(seconds: 10)),
+      scheduledDate: at,
+      payload: 'adhan|الظهر|${at.millisecondsSinceEpoch}|999999999',
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           'adhan2_${sound.id}',
@@ -106,6 +112,8 @@ class AdhanNotificationService {
           importance: Importance.max,
           priority: Priority.max,
           sound: RawResourceAndroidNotificationSound(sound.resource),
+          category: AndroidNotificationCategory.alarm,
+          fullScreenIntent: true,
         ),
       ),
       androidScheduleMode: canExact
@@ -150,6 +158,7 @@ class AdhanNotificationService {
           title: 'حان وقت صلاة ${prayer.name}',
           body: 'طريق الهدى — ${location.city}',
           scheduledDate: scheduled,
+          payload: 'adhan|${prayer.name}|${scheduled.millisecondsSinceEpoch}|$id',
           notificationDetails: NotificationDetails(
             android: AndroidNotificationDetails(
               'adhan2_${sound.id}',
@@ -159,6 +168,8 @@ class AdhanNotificationService {
               priority: Priority.max,
               playSound: true,
               sound: RawResourceAndroidNotificationSound(sound.resource),
+              category: AndroidNotificationCategory.alarm,
+              fullScreenIntent: true,
             ),
           ),
           androidScheduleMode: mode,

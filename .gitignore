@@ -20,3 +20,9 @@ coverage/
 # macOS
 .DS_Store
 .adhan_cache/
+
+.vs/
+android/.kotlin/
+android/key.properties
+*.jks
+*.keystore
