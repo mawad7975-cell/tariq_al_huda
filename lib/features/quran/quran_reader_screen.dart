@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'ayah_actions.dart';
+import 'auto_scroll_panel.dart';
 import 'quran_audio_player_bar.dart';
 
 class QuranReaderScreen extends StatefulWidget {
@@ -22,12 +24,62 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
   late Map<String, dynamic> _currentSurah;
   final ScrollController _scrollController = ScrollController();
   double _fontSize = 22.0;
+  final Map<int, GlobalKey> _verseKeys = {};
 
   @override
   void initState() {
     super.initState();
     _currentSurah = widget.surah;
     _saveLastRead(widget.initialVerse);
+    if (widget.initialVerse > 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpTo(widget.initialVerse));
+    }
+  }
+
+  @override
+  void dispose() {
+    ayahPlayer.stop();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _jumpTo(int verse) {
+    final target = _verseKeys[verse]?.currentContext;
+    if (target != null) Scrollable.ensureVisible(target, alignment: 0.2);
+  }
+
+  Future<void> _showBookmarks() async {
+    final prefs = await SharedPreferences.getInstance();
+    final marks = prefs.getStringList(bookmarksKey) ?? [];
+    if (!mounted) return;
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => marks.isEmpty
+          ? const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد علامات بعد'))
+          : ListView(children: [
+              for (final mark in marks)
+                ListTile(
+                  leading: const Icon(Icons.bookmark),
+                  title: Text(_markLabel(mark)),
+                  onTap: () => Navigator.pop(sheet, mark),
+                ),
+            ]),
+    );
+    if (chosen == null || !mounted) return;
+    final parts = chosen.split(':').map(int.parse).toList();
+    final index = widget.allSurahs.indexWhere((s) => s['number'] == parts[0]);
+    if (parts[0] != _currentSurah['number']) {
+      if (index == -1) return;
+      setState(() => _currentSurah = widget.allSurahs[index]);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpTo(parts[1]));
+  }
+
+  String _markLabel(String mark) {
+    final parts = mark.split(':');
+    final match = widget.allSurahs.where((s) => '${s['number']}' == parts[0]);
+    final name = match.isEmpty ? parts[0] : match.first['name'];
+    return 'سورة $name • الآية ${parts[1]}';
   }
 
   Future<void> _saveLastRead(int verseNum) async {
@@ -65,6 +117,11 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
         title: Text('سورة $name'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.bookmarks),
+            tooltip: 'العلامات المرجعية',
+            onPressed: _showBookmarks,
+          ),
+          IconButton(
             icon: const Icon(Icons.text_increase),
             tooltip: 'تكبير الخط',
             onPressed: () => setState(() => _fontSize = (_fontSize < 36) ? _fontSize + 2 : _fontSize),
@@ -79,9 +136,12 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
       body: Column(
         children: [
           Expanded(
-            child: ListView(
+            child: Stack(children: [
+              SingleChildScrollView(
               controller: _scrollController,
               padding: const EdgeInsets.all(16),
+              child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
                   child: Card(
@@ -110,7 +170,11 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                   final vNum = vMap['number'] ?? 1;
                   final vText = vMap['text'] ?? '';
                   return InkWell(
-                    onTap: () => _saveLastRead(vNum),
+                    key: _verseKeys.putIfAbsent(vNum as int, GlobalKey.new),
+                    onTap: () {
+                      _saveLastRead(vNum);
+                      showAyahActions(context, surah: num as int, surahName: name.toString(), ayah: vNum, text: vText.toString());
+                    },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
                       child: Text(
@@ -140,7 +204,10 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                     ],
                   ),
               ],
-            ),
+              ),
+              ),
+              Positioned(left: 4, bottom: 12, child: AutoScrollPanel(controller: _scrollController)),
+            ]),
           ),
           QuranAudioPlayerBar(
             surahNumber: num,

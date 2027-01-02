@@ -19,6 +19,15 @@ class _AzkarCategoriesScreenState extends State<AzkarCategoriesScreen> {
 
   static bool _isDua(String title) => RegExp('دعاء|الدعاء|أدعية|الاستغفار').hasMatch(title);
 
+  static IconData _icon(String title) {
+    if (title.contains('الصباح')) return Icons.wb_sunny;
+    if (title.contains('النوم')) return Icons.bedtime;
+    if (title.contains('المسجد')) return Icons.mosque;
+    if (title.contains('السفر')) return Icons.flight;
+    if (title.contains('الطعام')) return Icons.restaurant;
+    return Icons.auto_awesome;
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<List<AzkarCategory>>(
         future: _future,
@@ -36,20 +45,26 @@ class _AzkarCategoriesScreenState extends State<AzkarCategoriesScreen> {
               ),
             ),
             Expanded(
-              child: ListView.builder(
+              child: GridView.builder(
                 padding: const EdgeInsets.all(8),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 220, mainAxisExtent: 150),
                 itemCount: list.length,
                 itemBuilder: (context, index) {
                   final category = list[index];
                   return Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.auto_awesome),
-                      title: Text(category.title),
-                      subtitle: Text('عدد الأذكار: ${category.items.length}'),
-                      trailing: const Icon(Icons.arrow_forward_ios),
+                    child: InkWell(
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute<void>(builder: (_) => AzkarDetailScreen(category: category)),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Icon(_icon(category.title), size: 32),
+                          const SizedBox(height: 8),
+                          Text(category.title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          Text('${category.items.length}'),
+                        ]),
                       ),
                     ),
                   );

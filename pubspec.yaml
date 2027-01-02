@@ -32,6 +32,7 @@ flutter:
     - assets/brand/logo_3d.png
     - assets/audio/
     - assets/rights/
+    - assets/books/
     - assets/quran.json
     - assets/azkar.json
   fonts:

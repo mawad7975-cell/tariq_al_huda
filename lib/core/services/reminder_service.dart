@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -26,20 +27,37 @@ class ReminderService {
     android: AndroidNotificationDetails('reminders', 'التذكيرات', importance: Importance.high, priority: Priority.high),
   );
 
+  static const _salawatDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'salawat_voice',
+      'الصلاة على النبي',
+      importance: Importance.high,
+      priority: Priority.high,
+      sound: RawResourceAndroidNotificationSound('salli_ala_muhammad'),
+    ),
+  );
+
   /// [minutes] of 0 turns the reminder off.
   static Future<void> setSalawat(int minutes) async {
     await _prepare();
     await (await SharedPreferences.getInstance()).setInt('salawat_minutes', minutes);
     await _plugin.cancel(id: salawatId);
     if (minutes <= 0) return;
-    await _plugin.periodicallyShowWithDuration(
-      id: salawatId,
-      title: 'صلِّ على النبي ﷺ',
-      body: 'اللهم صلِّ وسلم على نبينا محمد',
-      repeatDurationInterval: Duration(minutes: minutes),
-      notificationDetails: _details,
-      androidScheduleMode: await _mode(),
-    );
+    final mode = await _mode();
+    Future<void> show(NotificationDetails details) => _plugin.periodicallyShowWithDuration(
+          id: salawatId,
+          title: 'صلِّ على النبي ﷺ',
+          body: 'اللهم صلِّ وسلم على نبينا محمد',
+          repeatDurationInterval: Duration(minutes: minutes),
+          notificationDetails: details,
+          androidScheduleMode: mode,
+        );
+    try {
+      await show(_salawatDetails);
+    } on PlatformException {
+      // Built without the recording: use the default sound.
+      await show(_details);
+    }
   }
 
   /// Daily at [minuteOfDay]; null turns it off.

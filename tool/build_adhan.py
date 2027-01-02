@@ -67,6 +67,12 @@ for key, name, source, start, end, credit in SOUNDS:
         output.unlink(missing_ok=True)
         print(f'::warning::skipped {resource}: {error}')
 
+salawat = ROOT / 'mp3' / 'صلى على محمد' / 'salli_ala_muhammad.mp3'
+if salawat.exists():
+    shutil.copy(salawat, RAW / salawat.name)
+else:
+    print('::warning::salawat sound not found, default sound will be used')
+
 if not built:
     raise SystemExit('No adhan sound could be built')
 
