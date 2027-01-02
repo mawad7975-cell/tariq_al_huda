@@ -8,11 +8,42 @@ import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // Pinned commits, so downloaded texts never change without a review.
 const _hadith = 'https://raw.githubusercontent.com/fawazahmed0/hadith-api/df57907be35291c91ad6a6691180e22ca9920784/editions';
 const _tafsir = 'https://raw.githubusercontent.com/spa5k/tafsir_api/3dc9adbd08e899343a55ae1883fb32dc6fa2e480/tafsir/ar-tafsir-muyassar';
-const _reciter = 'https://everyayah.com/data/Alafasy_128kbps';
+const _reciters = {
+  'Alafasy_128kbps': 'مشاري العفاسي',
+  'Husary_128kbps': 'محمود خليل الحصري',
+  'Abdul_Basit_Murattal_192kbps': 'عبد الباسط عبد الصمد',
+  'Minshawy_Murattal_128kbps': 'محمد صديق المنشاوي',
+  'MaherAlMuaiqly128kbps': 'ماهر المعيقلي',
+};
+String _reciterId = 'Alafasy_128kbps';
+
+Future<void> _loadReciter() async =>
+    _reciterId = (await SharedPreferences.getInstance()).getString('ruqya_reciter') ?? _reciterId;
+
+/// Saved or downloaded ayah for the chosen reciter, falling back to Alafasy.
+Future<File> _ayahFile(int s, int a) async {
+  final name = _ayahName(s, a);
+  final id = _reciterId;
+  try {
+    return await _fetch('https://everyayah.com/data/$id/$name', '${id}_$name');
+  } catch (_) {
+    return _fetch('https://everyayah.com/data/Alafasy_128kbps/$name', 'Alafasy_128kbps_$name');
+  }
+}
+
+Future<void> _downloadRanges(List<List<int>> ranges) async {
+  await _loadReciter();
+  for (final r in ranges) {
+    for (var a = r[1]; a <= r[2]; a++) {
+      await _ayahFile(r[0], a);
+    }
+  }
+}
 
 // [surah, first ayah, last ayah]
 const _ruqya = <String, List<List<int>>>{
@@ -69,13 +100,12 @@ Future<void> _downloadTafsir() async {
   }
 }
 
-Future<void> _downloadRuqya() async {
-  for (final ranges in [..._ruqya.values, ..._isra.values]) {
-    for (final r in ranges) {
-      for (var a = r[1]; a <= r[2]; a++) {
-        await _fetch('$_reciter/${_ayahName(r[0], a)}', _ayahName(r[0], a));
-      }
-    }
+Future<void> _downloadRuqya() => _downloadRanges([for (final g in _ruqya.values) ...g]);
+
+Future<void> _downloadIsra() async {
+  await _downloadRanges([for (final g in _isra.values) ...g]);
+  for (final n in [17, 53]) {
+    await _fetch('$_tafsir/$n.json', 'tafsir_$n.json');
   }
 }
 
@@ -90,6 +120,7 @@ class Classic {
 
 const _siyar = '0750AH/12acbc9009a8406beef1cfd5f92ce8027f3fb142/data/0748Dhahabi/0748Dhahabi.SiyarAclamNubala/0748Dhahabi.SiyarAclamNubala.Shamela0010906-ara1.mARkdown';
 const _classics = [
+  Classic('قصص الأنبياء لابن كثير (قراءة)', 'qisas.txt', '0775AH/6abbc68e11b268171fdcd86b571ee6e262edce4c/data/0774IbnKathir/0774IbnKathir.QisasAnbiya/0774IbnKathir.QisasAnbiya.Shamela0000932-ara1'),
   Classic('قصص الصحابة والأعلام (سير أعلام النبلاء للذهبي)', 'siyar.txt', _siyar, r'^\d+ - '),
   Classic('زوجات الرسول ﷺ (من سير أعلام النبلاء)', 'siyar.txt', _siyar, r'^\d+ - (?!.*مول)[^(]*أم المؤمنين'),
   Classic('البداية والنهاية لابن كثير', 'bidaya.txt', '0775AH/6abbc68e11b268171fdcd86b571ee6e262edce4c/data/0774IbnKathir/0774IbnKathir.Bidaya/0774IbnKathir.Bidaya.Shamela0004445-ara1.completed'),
@@ -192,7 +223,7 @@ class BooksScreen extends StatelessWidget {
           _tile(context, 'صحيح مسلم', const HadithScreen('muslim', 'صحيح مسلم'), () => _downloadHadith('muslim')),
           _tile(context, 'التفسير الميسر', const TafsirScreen(), _downloadTafsir),
           _tile(context, 'الرقية الشرعية', const AyatList('الرقية الشرعية', _ruqya), _downloadRuqya),
-          _tile(context, 'الإسراء والمعراج (من القرآن)', const AyatList('الإسراء والمعراج', _isra), _downloadRuqya),
+          _tile(context, 'الإسراء والمعراج (من القرآن)', const AyatList('الإسراء والمعراج', _isra), _downloadIsra),
           for (final c in _classics) _tile(context, c.title, ClassicScreen(c), () => _downloadClassic(c)),
           FilledButton.icon(
             icon: const Icon(Icons.download_for_offline),
@@ -202,6 +233,7 @@ class BooksScreen extends StatelessWidget {
               await _downloadHadith('muslim');
               await _downloadTafsir();
               await _downloadRuqya();
+              await _downloadIsra();
               for (final c in _classics) {
                 await _downloadClassic(c);
               }
@@ -221,13 +253,19 @@ class AyatList extends StatelessWidget {
         appBar: AppBar(title: Text(title)),
         body: ListView(children: [
           for (final e in groups.entries)
-            ListTile(title: Text(e.key), onTap: () => _open(context, AyatScreen(e.key, e.value))),
+            ListTile(
+              title: Text(e.key),
+              onTap: () => _open(context, AyatScreen(e.key, e.value, tafsir: title.startsWith('الإسراء'))),
+              trailing: IconButton(
+                  icon: const Icon(Icons.download), onPressed: () => _guard(context, () => _downloadRanges(e.value))),
+            ),
         ]),
       );
 }
 
 class AyatScreen extends StatefulWidget {
-  const AyatScreen(this.title, this.ranges, {super.key});
+  const AyatScreen(this.title, this.ranges, {this.tafsir = false, super.key});
+  final bool tafsir;
   final String title;
   final List<List<int>> ranges;
 
@@ -240,17 +278,28 @@ class _AyatScreenState extends State<AyatScreen> {
   late final Future<String> _quran = rootBundle.loadString('assets/quran.json');
   int _run = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    _loadReciter().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Future<String> _explain(int s, int a) async {
+    final data = await _json('$_tafsir/$s.json', 'tafsir_$s.json') as List;
+    return data.firstWhere((x) => x['ayah'] == a)['text'] as String;
+  }
+
   Future<void> _play(List<List<int>> ayat) async {
     final run = ++_run;
     try {
       for (final a in ayat) {
         if (run != _run || !mounted) return;
-        final name = _ayahName(a[0], a[1]);
-        final file = await _local(name);
-        final saved = await file.exists();
+        final file = await _ayahFile(a[0], a[1]);
         if (run != _run || !mounted) return;
         final finished = _player.onPlayerComplete.first;
-        await _player.play(saved ? DeviceFileSource(file.path) : UrlSource('$_reciter/$name'));
+        await _player.play(DeviceFileSource(file.path));
         await finished;
       }
     } catch (error) {
@@ -273,6 +322,17 @@ class _AyatScreenState extends State<AyatScreen> {
     ];
     return Scaffold(
       appBar: AppBar(title: Text(widget.title), actions: [
+        PopupMenuButton<String>(
+          icon: const Icon(Icons.record_voice_over),
+          initialValue: _reciterId,
+          onSelected: (id) async {
+            _run++;
+            await _player.stop();
+            await (await SharedPreferences.getInstance()).setString('ruqya_reciter', id);
+            if (mounted) setState(() => _reciterId = id);
+          },
+          itemBuilder: (_) => [for (final r in _reciters.entries) PopupMenuItem(value: r.key, child: Text(r.value))],
+        ),
         IconButton(icon: const Icon(Icons.play_arrow), onPressed: () => _play(ayat)),
         IconButton(
             icon: const Icon(Icons.stop),
@@ -291,7 +351,12 @@ class _AyatScreenState extends State<AyatScreen> {
             itemBuilder: (context, i) => ListTile(
               title: Text((quran[ayat[i][0] - 1]['v'] as List)[ayat[i][1] - 1] as String,
                   textDirection: TextDirection.rtl, style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 24)),
-              subtitle: Text('سورة ${ayat[i][0]} - آية ${ayat[i][1]}'),
+              subtitle: widget.tafsir
+                  ? FutureBuilder<String>(
+                      future: _explain(ayat[i][0], ayat[i][1]),
+                      builder: (_, t) => Text('التفسير الميسر: ${t.data ?? '…'}'),
+                    )
+                  : Text('سورة ${ayat[i][0]} - آية ${ayat[i][1]}'),
               onTap: () => _play([ayat[i]]),
             ),
           );
@@ -399,6 +464,8 @@ class _ReadScreenState extends State<ReadScreen> {
                 _tts.stop();
               }),
         ]),
+        bottomNavigationBar: const SafeArea(
+            child: Text('⚠ النص قيد المراجعة العلمية ولم يُعتمد بعد', textAlign: TextAlign.center)),
         body: ListView.separated(
           padding: const EdgeInsets.all(12),
           itemCount: widget.items.length,

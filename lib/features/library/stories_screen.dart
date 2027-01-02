@@ -159,9 +159,34 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
     }
   }
 
+  Future<void> _download(List<String> names) async {
+    if (_loading != null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      for (final name in names) {
+        if (!mounted) return;
+        setState(() {
+          _loading = name;
+          _progress = null;
+        });
+        await _localFile(name);
+      }
+      messenger.showSnackBar(const SnackBar(content: Text('تم التحميل')));
+    } catch (error) {
+      messenger.showSnackBar(const SnackBar(content: Text('تعذر التحميل. تأكد من الإنترنت.')));
+    } finally {
+      if (mounted) setState(() => _loading = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('قصص الأنبياء')),
+        appBar: AppBar(title: const Text('قصص الأنبياء'), actions: [
+          IconButton(
+              tooltip: 'تحميل كل القصص',
+              icon: const Icon(Icons.download_for_offline),
+              onPressed: () async => _download(await _files)),
+        ]),
         body: FutureBuilder<List<String>>(
           future: _files,
           builder: (context, snapshot) {
@@ -188,6 +213,7 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
                           Text(_progress == null ? 'جارٍ الاتصال…' : 'جارٍ التحميل ${(_progress! * 100).toInt()}%'),
                         ])
                       : null,
+                  trailing: IconButton(icon: const Icon(Icons.download), onPressed: () => _download([name])),
                   onTap: () => _toggle(name),
                 ),
             ]);
