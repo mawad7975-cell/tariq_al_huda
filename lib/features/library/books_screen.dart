@@ -10,6 +10,9 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../quran/quran_screen.dart' show surahName;
+import 'hadith_book_names.dart';
+
 // Pinned commits, so downloaded texts never change without a review.
 const _hadith = 'https://raw.githubusercontent.com/fawazahmed0/hadith-api/df57907be35291c91ad6a6691180e22ca9920784/editions';
 const _tafsir = 'https://raw.githubusercontent.com/spa5k/tafsir_api/3dc9adbd08e899343a55ae1883fb32dc6fa2e480/tafsir/ar-tafsir-muyassar';
@@ -63,6 +66,8 @@ const _isra = <String, List<List<int>>>{
 Future<File> _local(String name) async =>
     File('${(await getApplicationDocumentsDirectory()).path}/books_$name');
 
+Future<bool> _existsLocal(String name) async => (await _local(name)).exists();
+
 /// Returns the saved copy, downloading it first if needed.
 Future<File> _fetch(String url, String name) async {
   final file = await _local(name);
@@ -70,7 +75,7 @@ Future<File> _fetch(String url, String name) async {
   final response = await http.get(Uri.parse(url)).timeout(const Duration(minutes: 3));
   if (response.statusCode != 200) throw StateError('${response.statusCode}');
   final part = await File('${file.path}.part').writeAsBytes(response.bodyBytes);
-  return part.rename(file.path);
+  return await part.rename(file.path);
 }
 
 Future<dynamic> _json(String url, String name) async =>
@@ -94,9 +99,11 @@ Future<void> _guard(BuildContext context, Future<void> Function() task) async {
 
 Future<void> _downloadHadith(String id) => _fetch('$_hadith/ara-$id.min.json', '$id.json');
 
-Future<void> _downloadTafsir() async {
+Future<void> _downloadTafsir({void Function(int done, int total)? onProgress, bool Function()? isCancelled}) async {
   for (var s = 1; s <= 114; s++) {
+    if (isCancelled?.call() ?? false) break;
     await _fetch('$_tafsir/$s.json', 'tafsir_$s.json');
+    onProgress?.call(s, 114);
   }
 }
 
@@ -165,8 +172,16 @@ class _ClassicScreenState extends State<ClassicScreen> {
 
   Future<List<List<String>>> _load() async {
     final book = widget.book;
-    final file = await _fetch('$_openiti/${book.path}', book.file);
-    final all = await compute(_parse, await file.readAsString());
+    final cacheFile = await _local('index_${book.file}.json');
+    List<List<String>> all;
+    if (await cacheFile.exists()) {
+      final decoded = await compute(jsonDecode, await cacheFile.readAsString()) as List;
+      all = [for (final c in decoded) (c as List).cast<String>()];
+    } else {
+      final file = await _fetch('$_openiti/${book.path}', book.file);
+      all = await compute(_parse, await file.readAsString());
+      await cacheFile.writeAsString(jsonEncode(all));
+    }
     final filter = book.filter;
     return filter == null ? all : all.where((c) => RegExp(filter).hasMatch(c.first)).toList();
   }
@@ -184,47 +199,133 @@ class _ClassicScreenState extends State<ClassicScreen> {
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: TextField(
-                  decoration: const InputDecoration(labelText: 'ابحث في العناوين', prefixIcon: Icon(Icons.search)),
+                  decoration: const InputDecoration(labelText: 'ابحث في العناوين', prefixIcon: Icon(Icons.search), isDense: true),
                   onChanged: (v) => setState(() => _query = v.trim()),
                 ),
               ),
               Expanded(
                 child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   itemCount: shown.length,
-                  itemBuilder: (context, i) => ListTile(
-                    title: Text(shown[i].first),
-                    onTap: () => _open(context, ReadScreen(shown[i].first, shown[i].sublist(1))),
+                  itemBuilder: (context, i) => Card(
+                    child: ListTile(
+                      title: Text(shown[i].first),
+                      subtitle: Text('${shown[i].length - 1} فقرة'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => _open(
+                        context,
+                        ReadScreen(shown[i].first, shown[i].sublist(1), storageKey: 'classic_${widget.book.file}_$i'),
+                      ),
+                    ),
                   ),
                 ),
               ),
-              const Text('المصدر: مشروع OpenITI (CC BY-NC-SA 4.0)'),
+              const Padding(
+                padding: EdgeInsets.all(6),
+                child: Text('المصدر: مشروع OpenITI (CC BY-NC-SA 4.0)', style: TextStyle(fontSize: 12)),
+              ),
             ]);
           },
         ),
       );
 }
 
-class BooksScreen extends StatelessWidget {
+class BooksScreen extends StatefulWidget {
   const BooksScreen({super.key});
 
-  Widget _tile(BuildContext context, String title, Widget screen, Future<void> Function() download) => Card(
-        child: ListTile(
-          title: Text(title),
-          onTap: () => _open(context, screen),
-          trailing: IconButton(icon: const Icon(Icons.download), onPressed: () => _guard(context, download)),
+  @override
+  State<BooksScreen> createState() => _BooksScreenState();
+}
+
+class _BooksScreenState extends State<BooksScreen> {
+  final Map<String, bool> _offline = {};
+  final Set<String> _busy = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshStatus();
+  }
+
+  Future<void> _refreshStatus() async {
+    final map = <String, bool>{
+      'bukhari': await _existsLocal('bukhari.json'),
+      'muslim': await _existsLocal('muslim.json'),
+      'tafsir': await _existsLocal('tafsir_114.json'),
+      for (final c in _classics) c.file: await _existsLocal(c.file),
+    };
+    if (mounted) setState(() => _offline..clear()..addAll(map));
+  }
+
+  Future<void> _downloadItem(String key, Future<void> Function() task) async {
+    if (_busy.contains(key)) return;
+    setState(() => _busy.add(key));
+    await _guard(context, task);
+    await _refreshStatus();
+    if (mounted) setState(() => _busy.remove(key));
+  }
+
+  Future<void> _downloadTafsirDialog() async {
+    var cancelled = false;
+    final done = ValueNotifier<int>(0);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('تحميل التفسير الميسر'),
+          content: ValueListenableBuilder<int>(
+            valueListenable: done,
+            builder: (_, val, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+              LinearProgressIndicator(value: val / 114),
+              const SizedBox(height: 8),
+              Text('$val من 114 سورة'),
+            ]),
+          ),
+          actions: [TextButton(onPressed: () => cancelled = true, child: const Text('إيقاف'))],
         ),
-      );
+      ),
+    );
+    try {
+      await _downloadTafsir(onProgress: (d, _) => done.value = d, isCancelled: () => cancelled);
+    } finally {
+      navigator.pop();
+      await _refreshStatus();
+    }
+  }
+
+  Widget _tile(String key, IconData icon, String title, String subtitle, Widget screen, Future<void> Function() download) {
+    final isSaved = _offline[key] == true;
+    final isBusy = _busy.contains(key);
+    return Card(
+      child: ListTile(
+        leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(isSaved ? '$subtitle • متاح دون نت' : subtitle),
+        onTap: () => _open(context, screen),
+        trailing: isBusy
+            ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+            : IconButton(
+                icon: Icon(isSaved ? Icons.offline_pin : Icons.download, color: isSaved ? Colors.green : null),
+                onPressed: () => _downloadItem(key, download),
+              ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('الكتب والأقسام')),
         body: ListView(padding: const EdgeInsets.all(12), children: [
-          _tile(context, 'صحيح البخاري', const HadithScreen('bukhari', 'صحيح البخاري'), () => _downloadHadith('bukhari')),
-          _tile(context, 'صحيح مسلم', const HadithScreen('muslim', 'صحيح مسلم'), () => _downloadHadith('muslim')),
-          _tile(context, 'التفسير الميسر', const TafsirScreen(), _downloadTafsir),
-          _tile(context, 'الرقية الشرعية', const AyatList('الرقية الشرعية', _ruqya), _downloadRuqya),
-          _tile(context, 'الإسراء والمعراج (من القرآن)', const AyatList('الإسراء والمعراج', _isra), _downloadIsra),
-          for (final c in _classics) _tile(context, c.title, ClassicScreen(c), () => _downloadClassic(c)),
+          _tile('bukhari', Icons.menu_book, 'صحيح البخاري', 'مرتب بالكتب والأبواب العربية', const HadithScreen('bukhari', 'صحيح البخاري'), () => _downloadHadith('bukhari')),
+          _tile('muslim', Icons.menu_book, 'صحيح مسلم', 'مرتب بالكتب والأبواب العربية', const HadithScreen('muslim', 'صحيح مسلم'), () => _downloadHadith('muslim')),
+          _tile('tafsir', Icons.import_contacts, 'التفسير الميسر', 'تفسير السور بأسمائها العربية', const TafsirScreen(), _downloadTafsirDialog),
+          _tile('ruqya', Icons.shield_outlined, 'الرقية الشرعية', 'تصنيفات الرقية مع اختيار القارئ', const AyatList('الرقية الشرعية', _ruqya), _downloadRuqya),
+          _tile('isra', Icons.nights_stay_outlined, 'الإسراء والمعراج (من القرآن)', 'آيات الإسراء والمعراج والتفسير', const AyatList('الإسراء والمعراج', _isra), _downloadIsra),
+          for (final c in _classics) _tile(c.file, Icons.history_edu, c.title, 'كتاب تراثي مفهرس', ClassicScreen(c), () => _downloadClassic(c)),
+          const SizedBox(height: 8),
           FilledButton.icon(
             icon: const Icon(Icons.download_for_offline),
             label: const Text('تحميل كل الأقسام'),
@@ -237,6 +338,7 @@ class BooksScreen extends StatelessWidget {
               for (final c in _classics) {
                 await _downloadClassic(c);
               }
+              await _refreshStatus();
             }),
           ),
         ]),
@@ -251,13 +353,16 @@ class AyatList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(title)),
-        body: ListView(children: [
+        body: ListView(padding: const EdgeInsets.all(12), children: [
           for (final e in groups.entries)
-            ListTile(
-              title: Text(e.key),
-              onTap: () => _open(context, AyatScreen(e.key, e.value, tafsir: title.startsWith('الإسراء'))),
-              trailing: IconButton(
-                  icon: const Icon(Icons.download), onPressed: () => _guard(context, () => _downloadRanges(e.value))),
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.graphic_eq, color: Theme.of(context).colorScheme.primary),
+                title: Text(e.key),
+                onTap: () => _open(context, AyatScreen(e.key, e.value, tafsir: title.startsWith('الإسراء'))),
+                trailing: IconButton(
+                    icon: const Icon(Icons.download), onPressed: () => _guard(context, () => _downloadRanges(e.value))),
+              ),
             ),
         ]),
       );
@@ -277,6 +382,7 @@ class _AyatScreenState extends State<AyatScreen> {
   final _player = AudioPlayer();
   late final Future<String> _quran = rootBundle.loadString('assets/quran.json');
   int _run = 0;
+  int? _playingIdx;
 
   @override
   void initState() {
@@ -291,11 +397,13 @@ class _AyatScreenState extends State<AyatScreen> {
     return data.firstWhere((x) => x['ayah'] == a)['text'] as String;
   }
 
-  Future<void> _play(List<List<int>> ayat) async {
+  Future<void> _play(List<List<int>> ayat, {int startIdx = 0}) async {
     final run = ++_run;
     try {
-      for (final a in ayat) {
+      for (var i = startIdx; i < ayat.length; i++) {
         if (run != _run || !mounted) return;
+        setState(() => _playingIdx = i);
+        final a = ayat[i];
         final file = await _ayahFile(a[0], a[1]);
         if (run != _run || !mounted) return;
         final finished = _player.onPlayerComplete.first;
@@ -304,6 +412,8 @@ class _AyatScreenState extends State<AyatScreen> {
       }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر التشغيل: $error')));
+    } finally {
+      if (mounted && run == _run) setState(() => _playingIdx = null);
     }
   }
 
@@ -329,7 +439,12 @@ class _AyatScreenState extends State<AyatScreen> {
             _run++;
             await _player.stop();
             await (await SharedPreferences.getInstance()).setString('ruqya_reciter', id);
-            if (mounted) setState(() => _reciterId = id);
+            if (mounted) {
+              setState(() {
+                _reciterId = id;
+                _playingIdx = null;
+              });
+            }
           },
           itemBuilder: (_) => [for (final r in _reciters.entries) PopupMenuItem(value: r.key, child: Text(r.value))],
         ),
@@ -339,6 +454,7 @@ class _AyatScreenState extends State<AyatScreen> {
             onPressed: () {
               _run++;
               _player.stop();
+              setState(() => _playingIdx = null);
             }),
       ]),
       body: FutureBuilder<String>(
@@ -347,17 +463,21 @@ class _AyatScreenState extends State<AyatScreen> {
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final quran = jsonDecode(snapshot.data!) as List;
           return ListView.builder(
+            padding: const EdgeInsets.all(12),
             itemCount: ayat.length,
-            itemBuilder: (context, i) => ListTile(
-              title: Text((quran[ayat[i][0] - 1]['v'] as List)[ayat[i][1] - 1] as String,
-                  textDirection: TextDirection.rtl, style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 24)),
-              subtitle: widget.tafsir
-                  ? FutureBuilder<String>(
-                      future: _explain(ayat[i][0], ayat[i][1]),
-                      builder: (_, t) => Text('التفسير الميسر: ${t.data ?? '…'}'),
-                    )
-                  : Text('سورة ${ayat[i][0]} - آية ${ayat[i][1]}'),
-              onTap: () => _play([ayat[i]]),
+            itemBuilder: (context, i) => Card(
+              color: _playingIdx == i ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.12) : null,
+              child: ListTile(
+                title: Text((quran[ayat[i][0] - 1]['v'] as List)[ayat[i][1] - 1] as String,
+                    textDirection: TextDirection.rtl, style: const TextStyle(fontFamily: 'AmiriQuran', fontSize: 24)),
+                subtitle: widget.tafsir
+                    ? FutureBuilder<String>(
+                        future: _explain(ayat[i][0], ayat[i][1]),
+                        builder: (_, t) => Text('التفسير الميسر: ${t.data ?? '…'}'),
+                      )
+                    : Text('سورة ${surahName(ayat[i][0])} - آية ${ayat[i][1]}'),
+                onTap: () => _play([ayat[i]]),
+              ),
             ),
           );
         },
@@ -366,66 +486,184 @@ class _AyatScreenState extends State<AyatScreen> {
   }
 }
 
-class HadithScreen extends StatelessWidget {
+class HadithScreen extends StatefulWidget {
   const HadithScreen(this.id, this.title, {super.key});
   final String id, title;
 
   @override
+  State<HadithScreen> createState() => _HadithScreenState();
+}
+
+class _HadithScreenState extends State<HadithScreen> {
+  late final Future<Map<int, List<String>>> _booksFuture = _loadBooks();
+  String _query = '';
+
+  Future<Map<int, List<String>>> _loadBooks() async {
+    final indexFile = await _local('hadith_index_${widget.id}.json');
+    if (await indexFile.exists()) {
+      final decoded = await compute(jsonDecode, await indexFile.readAsString()) as Map<String, dynamic>;
+      return {
+        for (final e in decoded.entries) int.parse(e.key): (e.value as List).cast<String>(),
+      };
+    }
+    final data = await _json('$_hadith/ara-${widget.id}.min.json', '${widget.id}.json');
+    final all = data['hadiths'] as List;
+    final books = <int, List<String>>{};
+    for (final h in all) {
+      final text = h['text'] as String;
+      if (text.isEmpty) continue;
+      books.putIfAbsent((h['reference']['book'] as num).toInt(), () => []).add(text);
+    }
+    await indexFile.writeAsString(jsonEncode({for (final e in books.entries) '${e.key}': e.value}));
+    return books;
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: FutureBuilder<dynamic>(
-          future: _json('$_hadith/ara-$id.min.json', '$id.json'),
+        appBar: AppBar(title: Text(widget.title)),
+        body: FutureBuilder<Map<int, List<String>>>(
+          future: _booksFuture,
           builder: (context, snapshot) {
             if (snapshot.hasError) return Center(child: Text('تعذر التحميل: ${snapshot.error}'));
             if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-            final all = snapshot.data['hadiths'] as List;
-            // Book names in this source are English, so books are listed by number.
-            final books = <int, List<String>>{};
-            for (final h in all) {
-              final text = h['text'] as String;
-              if (text.isEmpty) continue;
-              books.putIfAbsent((h['reference']['book'] as num).toInt(), () => []).add(text);
-            }
+            final books = snapshot.data!;
             final keys = books.keys.toList()..sort();
-            return ListView.builder(
-              itemCount: keys.length,
-              itemBuilder: (context, i) => ListTile(
-                title: Text('الكتاب ${keys[i]}'),
-                subtitle: Text('${books[keys[i]]!.length} حديث'),
-                onTap: () => _open(context, ReadScreen('$title - الكتاب ${keys[i]}', books[keys[i]]!)),
-              ),
+            final filtered = keys.where((k) {
+              if (_query.isEmpty) return true;
+              final name = hadithBookTitle(widget.id, k);
+              return name.contains(_query) || '$k'.contains(_query);
+            }).toList();
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      labelText: 'ابحث باسم الكتاب أو رقمه',
+                      prefixIcon: Icon(Icons.search),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setState(() => _query = v.trim()),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, i) {
+                      final k = filtered[i];
+                      final name = hadithBookTitle(widget.id, k);
+                      return Card(
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                            child: Text('$k', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13)),
+                          ),
+                          title: Text(name),
+                          subtitle: Text('${books[k]!.length} حديث'),
+                          trailing: const Icon(Icons.chevron_left),
+                          onTap: () => _open(
+                            context,
+                            ReadScreen('${widget.title} — $name', books[k]!, storageKey: 'hadith_${widget.id}_$k'),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             );
           },
         ),
       );
 }
 
-class TafsirScreen extends StatelessWidget {
+class TafsirScreen extends StatefulWidget {
   const TafsirScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('التفسير الميسر')),
-        body: ListView.builder(
-          itemCount: 114,
-          itemBuilder: (context, i) => ListTile(
-            title: Text('سورة رقم ${i + 1}'),
-            onTap: () => _guard(context, () async {
-              final navigator = Navigator.of(context);
-              final data = await _json('$_tafsir/${i + 1}.json', 'tafsir_${i + 1}.json') as List;
-              navigator.push(MaterialPageRoute<void>(
-                  builder: (_) => ReadScreen('تفسير سورة ${i + 1}',
-                      [for (final a in data) 'الآية ${a['ayah']}: ${a['text']}'])));
-            }),
+  State<TafsirScreen> createState() => _TafsirScreenState();
+}
+
+class _TafsirScreenState extends State<TafsirScreen> {
+  String _query = '';
+  final Set<int> _saved = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _checkSaved();
+  }
+
+  Future<void> _checkSaved() async {
+    final found = <int>{};
+    for (var i = 1; i <= 114; i++) {
+      if (await _existsLocal('tafsir_$i.json')) found.add(i);
+    }
+    if (mounted) setState(() => _saved..clear()..addAll(found));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final surahs = [
+      for (var i = 1; i <= 114; i++)
+        if (_query.isEmpty || surahName(i).contains(_query) || '$i' == _query) i,
+    ];
+    return Scaffold(
+      appBar: AppBar(title: const Text('التفسير الميسر')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: TextField(
+              decoration: const InputDecoration(labelText: 'ابحث باسم السورة', prefixIcon: Icon(Icons.search), isDense: true),
+              onChanged: (v) => setState(() => _query = v.trim()),
+            ),
           ),
-        ),
-      );
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: surahs.length,
+              itemBuilder: (context, idx) {
+                final num = surahs[idx];
+                final name = surahName(num);
+                final isSaved = _saved.contains(num);
+                return Card(
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                      child: Text('$num', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13)),
+                    ),
+                    title: Text('سورة $name'),
+                    subtitle: Text(isSaved ? 'متاح دون إنترنت' : 'اضغط للتحميل والقراءة'),
+                    trailing: Icon(isSaved ? Icons.offline_pin : Icons.chevron_left, color: isSaved ? Colors.green : null),
+                    onTap: () => _guard(context, () async {
+                      final navigator = Navigator.of(context);
+                      final data = await _json('$_tafsir/$num.json', 'tafsir_$num.json') as List;
+                      if (mounted) setState(() => _saved.add(num));
+                      navigator.push(MaterialPageRoute<void>(
+                          builder: (_) => ReadScreen(
+                                'تفسير سورة $name',
+                                [for (final a in data) 'الآية ${a['ayah']}: ${a['text']}'],
+                                storageKey: 'tafsir_$num',
+                              )));
+                    }),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class ReadScreen extends StatefulWidget {
-  const ReadScreen(this.title, this.items, {super.key});
+  const ReadScreen(this.title, this.items, {this.storageKey, super.key});
   final String title;
   final List<String> items;
+  final String? storageKey;
 
   @override
   State<ReadScreen> createState() => _ReadScreenState();
@@ -433,47 +671,130 @@ class ReadScreen extends StatefulWidget {
 
 class _ReadScreenState extends State<ReadScreen> {
   final _tts = FlutterTts();
+  final _scrollController = ScrollController();
   int _run = 0;
+  int? _speakingIndex;
+  bool _playingAll = false;
+  double _fontSize = 17;
 
-  Future<void> _speak(String text) async {
+  @override
+  void initState() {
+    super.initState();
+    _restoreScroll();
+  }
+
+  Future<void> _restoreScroll() async {
+    if (widget.storageKey == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    final offset = prefs.getDouble('read_pos_${widget.storageKey}');
+    if (offset != null && offset > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollController.hasClients) {
+          _scrollController.jumpTo(offset.clamp(0.0, _scrollController.position.maxScrollExtent));
+        }
+      });
+    }
+  }
+
+  Future<void> _saveScroll() async {
+    if (widget.storageKey == null || !_scrollController.hasClients) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble('read_pos_${widget.storageKey}', _scrollController.offset);
+  }
+
+  Future<void> _speak(int startIndex, {bool continuous = false}) async {
     final run = ++_run;
     await _tts.stop();
     await _tts.setLanguage('ar');
     await _tts.awaitSpeakCompletion(true);
-    // Android rejects very long utterances, so speak in small chunks.
-    final words = text.split(' ');
-    for (var i = 0; i < words.length && run == _run; i += 60) {
-      await _tts.speak(words.skip(i).take(60).join(' '));
+    setState(() => _playingAll = continuous);
+
+    for (var idx = startIndex; idx < widget.items.length && run == _run; idx++) {
+      if (!mounted) return;
+      setState(() => _speakingIndex = idx);
+      final words = widget.items[idx].split(' ');
+      for (var i = 0; i < words.length && run == _run; i += 60) {
+        await _tts.speak(words.skip(i).take(60).join(' '));
+      }
+      if (!continuous) break;
+    }
+    if (mounted && run == _run) {
+      setState(() {
+        _speakingIndex = null;
+        _playingAll = false;
+      });
+    }
+  }
+
+  Future<void> _stopSpeech() async {
+    _run++;
+    await _tts.stop();
+    if (mounted) {
+      setState(() {
+        _speakingIndex = null;
+        _playingAll = false;
+      });
     }
   }
 
   @override
   void dispose() {
+    _saveScroll();
     _run++;
     _tts.stop();
+    _scrollController.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.title), actions: [
-          IconButton(
-              icon: const Icon(Icons.stop),
-              onPressed: () {
-                _run++;
-                _tts.stop();
-              }),
-        ]),
-        bottomNavigationBar: const SafeArea(
-            child: Text('⚠ النص قيد المراجعة العلمية ولم يُعتمد بعد', textAlign: TextAlign.center)),
-        body: ListView.separated(
-          padding: const EdgeInsets.all(12),
-          itemCount: widget.items.length,
-          separatorBuilder: (_, __) => const Divider(),
-          itemBuilder: (context, i) => ListTile(
-            title: Text(widget.items[i], textDirection: TextDirection.rtl),
-            trailing: IconButton(icon: const Icon(Icons.volume_up), onPressed: () => _speak(widget.items[i])),
-          ),
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title), actions: [
+        IconButton(
+          tooltip: 'تكبير الخط',
+          icon: const Icon(Icons.text_increase),
+          onPressed: () => setState(() => _fontSize = (_fontSize < 26) ? _fontSize + 2 : _fontSize),
         ),
-      );
+        IconButton(
+          tooltip: 'تصغير الخط',
+          icon: const Icon(Icons.text_decrease),
+          onPressed: () => setState(() => _fontSize = (_fontSize > 13) ? _fontSize - 2 : _fontSize),
+        ),
+        IconButton(
+          tooltip: _playingAll ? 'إيقاف الاستماع' : 'استماع للمجموعة كلها',
+          icon: Icon(_playingAll ? Icons.stop : Icons.playlist_play),
+          onPressed: _playingAll ? _stopSpeech : () => _speak(0, continuous: true),
+        ),
+      ]),
+      bottomNavigationBar: const SafeArea(
+          child: Padding(
+        padding: EdgeInsets.symmetric(vertical: 4),
+        child: Text('⚠ النص قيد المراجعة العلمية ولم يُعتمد بعد', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+      )),
+      body: ListView.builder(
+        controller: _scrollController,
+        padding: const EdgeInsets.all(12),
+        itemCount: widget.items.length,
+        itemBuilder: (context, i) {
+          final isSpeaking = _speakingIndex == i;
+          return Card(
+            color: isSpeaking ? scheme.primary.withValues(alpha: 0.12) : null,
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              title: Text(
+                widget.items[i],
+                textDirection: TextDirection.rtl,
+                style: TextStyle(fontSize: _fontSize, height: 1.8),
+              ),
+              trailing: IconButton(
+                icon: Icon(isSpeaking ? Icons.stop : Icons.volume_up),
+                onPressed: isSpeaking ? _stopSpeech : () => _speak(i),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }

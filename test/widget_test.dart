@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tariq_al_huda/core/services/prayer_calculator.dart';
 import 'package:tariq_al_huda/features/azkar/azkar_data.dart';
+import 'package:tariq_al_huda/features/library/hadith_book_names.dart';
+import 'package:tariq_al_huda/features/worship/worship_data.dart';
 
 void main() {
   test('calculates six prayer-time rows locally for a selected location', () {
@@ -28,10 +30,32 @@ void main() {
     expect(dhuhr.toUtc().hour, anyOf(9, 10));
   });
 
-  testWidgets('loads all bundled Azkar categories', (tester) async {
+  testWidgets('loads all bundled Azkar categories and groups them', (tester) async {
     final categories = (await tester.runAsync(loadAzkar))!;
 
     expect(categories.length, 133);
     expect(categories.every((c) => c.items.isNotEmpty), isTrue);
+
+    final groups = groupAzkarCategories(categories);
+    expect(groups.length, greaterThanOrEqualTo(4));
+    expect(groups.fold<int>(0, (sum, g) => sum + g.categories.length), 133);
+  });
+
+  test('maps Bukhari and Muslim book numbers to Arabic titles', () {
+    expect(hadithBookTitle('bukhari', 1), 'كتاب بدء الوحي');
+    expect(hadithBookTitle('bukhari', 2), 'كتاب الإيمان');
+    expect(hadithBookTitle('muslim', 1), 'كتاب الإيمان');
+  });
+
+  testWidgets('loads and verifies offline worship assets for Wudu and Prayer', (tester) async {
+    final wudu = (await tester.runAsync(loadWuduGuide))!;
+    final prayer = (await tester.runAsync(loadPrayerGuide))!;
+    final verified = (await tester.runAsync(verifyWorshipAssets))!;
+
+    expect(wudu.steps.length, 8);
+    expect(prayer.steps.length, 9);
+    expect(prayer.rakahs.length, 5);
+    expect(prayer.pillars, isNotEmpty);
+    expect(verified, isTrue);
   });
 }
