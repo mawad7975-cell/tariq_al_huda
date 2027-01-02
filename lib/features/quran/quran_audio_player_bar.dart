@@ -127,7 +127,7 @@ class _QuranAudioPlayerBarState extends State<QuranAudioPlayerBar> {
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: TextField(
-                    decoration: InputDecoration(hintText: 'ابحث عن قارئ لهذه السورة'),
+                    decoration: const InputDecoration(hintText: 'ابحث عن قارئ لهذه السورة'),
                     onChanged: (v) => setSheet(() => query = v.trim()),
                   ),
                 ),

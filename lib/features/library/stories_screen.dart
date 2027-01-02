@@ -19,6 +19,7 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
   static const _item = 'prophets_stories_Nabel-ElAwadde';
   final AudioPlayer _player = AudioPlayer();
   late Future<List<String>> _files = _load();
+  final Set<String> _downloaded = {};
   String? _current;
   bool _playing = false;
   String? _loading;
@@ -85,20 +86,70 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
     super.dispose();
   }
 
+  Future<Directory> _storiesDir() async {
+    final root = await getApplicationDocumentsDirectory();
+    return Directory('${root.path}/stories');
+  }
+
+  Future<void> _refreshDownloaded(List<String> names) async {
+    final dir = await _storiesDir();
+    final saved = <String>{};
+    for (final name in names) {
+      final f = File('${dir.path}/${name.split('/').last}');
+      if (await f.exists()) saved.add(name);
+    }
+    if (mounted) {
+      setState(() {
+        _downloaded
+          ..clear()
+          ..addAll(saved);
+      });
+    }
+  }
+
   Future<List<String>> _load() async {
-    final response = await http.get(Uri.https('archive.org', '/metadata/$_item')).timeout(const Duration(seconds: 30));
-    if (response.statusCode != 200) throw StateError('${response.statusCode}');
-    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    return [
-      for (final f in data['files'] as List)
-        if ((f['name'] as String).toLowerCase().endsWith('.mp3')) f['name'] as String,
-    ];
+    final prefs = await SharedPreferences.getInstance();
+    final cached = prefs.getStringList('stories_files_cache');
+    try {
+      final response = await http.get(Uri.https('archive.org', '/metadata/$_item')).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+        final list = [
+          for (final f in data['files'] as List)
+            if ((f['name'] as String).toLowerCase().endsWith('.mp3')) f['name'] as String,
+        ];
+        await prefs.setStringList('stories_files_cache', list);
+        _refreshDownloaded(list);
+        return list;
+      }
+    } catch (_) {
+      // Offline: fall back to cached list or locally downloaded files.
+    }
+    if (cached != null && cached.isNotEmpty) {
+      _refreshDownloaded(cached);
+      return cached;
+    }
+    final dir = await _storiesDir();
+    if (await dir.exists()) {
+      final local = dir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.toLowerCase().endsWith('.mp3'))
+          .map((f) => f.uri.pathSegments.last)
+          .toList()
+        ..sort();
+      if (local.isNotEmpty) {
+        _refreshDownloaded(local);
+        return local;
+      }
+    }
+    throw StateError('تعذر الاتصال بالإنترنت ولا توجد قصص محفوظة بعد');
   }
 
   /// Streaming these long files times out, so download once and play from disk.
   Future<File> _localFile(String name) async {
-    final root = await getApplicationDocumentsDirectory();
-    final file = File('${root.path}/stories/${name.split('/').last}');
+    final dir = await _storiesDir();
+    final file = File('${dir.path}/${name.split('/').last}');
     if (await file.exists()) return file;
     await file.parent.create(recursive: true);
     final partial = File('${file.path}.part');
@@ -120,10 +171,19 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
       } finally {
         await sink.close();
       }
-      return partial.rename(file.path);
+      final renamed = await partial.rename(file.path);
+      if (mounted) setState(() => _downloaded.add(name));
+      return renamed;
     } finally {
       client.close();
     }
+  }
+
+  Future<void> _deleteLocal(String name) async {
+    final dir = await _storiesDir();
+    final file = File('${dir.path}/${name.split('/').last}');
+    if (await file.exists()) await file.delete();
+    if (mounted) setState(() => _downloaded.remove(name));
   }
 
   Future<void> _toggle(String name) async {
@@ -201,22 +261,46 @@ class _StoriesScreenState extends State<StoriesScreen> with WidgetsBindingObserv
               );
             }
             if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-            return ListView(children: [
-              for (final name in snapshot.data!)
-                ListTile(
-                  leading: Icon(_current == name && _playing ? Icons.pause_circle : Icons.play_circle),
-                  title: Text(name.split('/').last.replaceAll('.mp3', '')),
-                  selected: _current == name,
-                  subtitle: _loading == name
-                      ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          LinearProgressIndicator(value: _progress),
-                          Text(_progress == null ? 'جارٍ الاتصال…' : 'جارٍ التحميل ${(_progress! * 100).toInt()}%'),
-                        ])
-                      : null,
-                  trailing: IconButton(icon: const Icon(Icons.download), onPressed: () => _download([name])),
-                  onTap: () => _toggle(name),
-                ),
-            ]);
+            final list = snapshot.data!;
+            return ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: list.length,
+              itemBuilder: (context, i) {
+                final name = list[i];
+                final isSaved = _downloaded.contains(name);
+                final title = name.split('/').last.replaceAll('.mp3', '').replaceAll('_', ' ');
+                return Card(
+                  child: ListTile(
+                    leading: Icon(
+                      _current == name && _playing ? Icons.pause_circle : Icons.play_circle,
+                      color: Theme.of(context).colorScheme.primary,
+                      size: 32,
+                    ),
+                    title: Text(title),
+                    selected: _current == name,
+                    subtitle: _loading == name
+                        ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const SizedBox(height: 4),
+                            LinearProgressIndicator(value: _progress),
+                            Text(_progress == null ? 'جارٍ الاتصال…' : 'جارٍ التحميل ${(_progress! * 100).toInt()}%'),
+                          ])
+                        : Text(isSaved ? 'متاح دون إنترنت' : 'اضغط للتشغيل أو التحميل'),
+                    trailing: isSaved
+                        ? IconButton(
+                            tooltip: 'حذف من الجهاز',
+                            icon: const Icon(Icons.offline_pin, color: Colors.green),
+                            onPressed: () => _deleteLocal(name),
+                          )
+                        : IconButton(
+                            tooltip: 'تحميل',
+                            icon: const Icon(Icons.download),
+                            onPressed: () => _download([name]),
+                          ),
+                    onTap: () => _toggle(name),
+                  ),
+                );
+              },
+            );
           },
         ),
       );

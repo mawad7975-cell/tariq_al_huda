@@ -45,7 +45,22 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
 
   void _jumpTo(int verse) {
     final target = _verseKeys[verse]?.currentContext;
-    if (target != null) Scrollable.ensureVisible(target, alignment: 0.2);
+    if (target != null) {
+      Scrollable.ensureVisible(target, alignment: 0.2);
+      return;
+    }
+    if (_scrollController.hasClients) {
+      final verses = (_currentSurah['verses'] as List?) ?? [];
+      if (verses.isNotEmpty) {
+        final ratio = ((verse - 1) / verses.length).clamp(0.0, 1.0);
+        final maxScroll = _scrollController.position.maxScrollExtent;
+        _scrollController.jumpTo(maxScroll * ratio);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final after = _verseKeys[verse]?.currentContext;
+          if (after != null) Scrollable.ensureVisible(after, alignment: 0.2);
+        });
+      }
+    }
   }
 
   Future<void> _showBookmarks() async {
@@ -137,43 +152,70 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
         children: [
           Expanded(
             child: Stack(children: [
-              SingleChildScrollView(
-              controller: _scrollController,
-              padding: const EdgeInsets.all(16),
-              child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Card(
-                    elevation: 2,
-                    margin: const EdgeInsets.only(bottom: 20),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                      child: Text(
-                        'سورة $name • $type • عدد آياتها ${verses.length}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ListView.builder(
+                controller: _scrollController,
+                padding: const EdgeInsets.all(16),
+                itemCount: verses.length + 2, // header + verses + footer nav
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Card(
+                            elevation: 0,
+                            margin: const EdgeInsets.only(bottom: 16),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                              child: Text(
+                                'سورة $name • $type • عدد آياتها ${verses.length}',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (num != 1 && num != 9)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 20),
+                            child: Text(
+                              'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 24),
+                            ),
+                          ),
+                      ],
+                    );
+                  }
+                  if (index == verses.length + 1) {
+                    if (widget.allSurahs.isEmpty) return const SizedBox(height: 56);
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 12, bottom: 56),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton.icon(
+                            onPressed: num > 1 ? () => _switchSurah(-1) : null,
+                            icon: const Icon(Icons.chevron_left),
+                            label: const Text('السورة السابقة'),
+                          ),
+                          TextButton.icon(
+                            onPressed: num < 114 ? () => _switchSurah(1) : null,
+                            icon: const Icon(Icons.chevron_right),
+                            label: const Text('السورة التالية'),
+                          ),
+                        ],
                       ),
-                    ),
-                  ),
-                ),
-                if (num != 1 && num != 9)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 20),
-                    child: Text(
-                      'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 24),
-                    ),
-                  ),
-                ...verses.map((v) {
-                  final vMap = Map<String, dynamic>.from(v as Map);
-                  final vNum = vMap['number'] ?? 1;
-                  final vText = vMap['text'] ?? '';
+                    );
+                  }
+                  final vMap = Map<String, dynamic>.from(verses[index - 1] as Map);
+                  final vNum = (vMap['number'] ?? index) as int;
+                  final vText = (vMap['text'] ?? '').toString();
                   return InkWell(
-                    key: _verseKeys.putIfAbsent(vNum as int, GlobalKey.new),
+                    key: _verseKeys.putIfAbsent(vNum, GlobalKey.new),
+                    borderRadius: BorderRadius.circular(10),
                     onTap: () {
                       _saveLastRead(vNum);
-                      showAyahActions(context, surah: num as int, surahName: name.toString(), ayah: vNum, text: vText.toString());
+                      showAyahActions(context, surah: num as int, surahName: name.toString(), ayah: vNum, text: vText);
                     },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
@@ -184,27 +226,11 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                           fontFamily: 'AmiriQuran',
                           fontSize: _fontSize,
                           height: 2.0,
-                                                  ),
+                        ),
                       ),
                     ),
                   );
-                }),
-                if (widget.allSurahs.isNotEmpty)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      TextButton(
-                        onPressed: num > 1 ? () => _switchSurah(-1) : null,
-                        child: const Text('السورة السابقة'),
-                      ),
-                      TextButton(
-                        onPressed: num < 114 ? () => _switchSurah(1) : null,
-                        child: const Text('السورة التالية'),
-                      ),
-                    ],
-                  ),
-              ],
-              ),
+                },
               ),
               Positioned(left: 4, bottom: 12, child: AutoScrollPanel(controller: _scrollController)),
             ]),

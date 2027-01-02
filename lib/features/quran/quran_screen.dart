@@ -132,11 +132,6 @@ class _QuranScreenState extends State<QuranScreen> {
         title: const Text('حذف التنزيل؟'),
         content: Text('سيُحذف ملف سورة ${_getSurahName(number)} من الجهاز.'),
         actions: [
-          IconButton(
-            tooltip: 'تحميل المصحف كاملاً',
-            icon: const Icon(Icons.download_for_offline),
-            onPressed: _downloadAll,
-          ),
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
         ],

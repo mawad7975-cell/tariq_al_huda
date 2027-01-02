@@ -35,6 +35,8 @@ flutter:
     - assets/books/
     - assets/quran.json
     - assets/azkar.json
+    - assets/worship/wudu/
+    - assets/worship/prayer/
   fonts:
     - family: AmiriQuran
       fonts:

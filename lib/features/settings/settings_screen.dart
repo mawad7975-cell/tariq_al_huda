@@ -100,7 +100,31 @@ class _RightsScreen extends StatelessWidget {
           child: Center(
             child: Image.asset(
               'assets/rights/rights.png',
-              errorBuilder: (_, __, ___) => const Text('الصورة غير موجودة في هذه النسخة'),
+              errorBuilder: (_, __, ___) => const Padding(
+                padding: EdgeInsets.all(24),
+                child: Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.verified_user_outlined, size: 48),
+                        SizedBox(height: 12),
+                        Text(
+                          'تطبيق طريق الهدى — جميع أصول العمل محفوظة الحقوق',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          'تُدمج صورة الحقوق الرسمية (assets/rights/rights.png) أثناء بناء نسخة الإصدار.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
